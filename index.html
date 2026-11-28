@@ -144,6 +144,13 @@ tr.exempt{background:var(--green-weak)}
 .bd-empty{flex:1;display:flex;align-items:center;justify-content:center;font-size:24px;color:#94a3b8}
 
 @media(max-width:480px){main{padding:16px 12px 48px}.card{padding:15px;border-radius:15px}h1{font-size:20px}.row{gap:8px}.team{gap:7px}.team input{width:76px}.names{font-size:13px}}
+.sec-title{font-size:13px;font-weight:650;color:var(--sub);margin:14px 0 8px}
+.member-list{display:flex;flex-wrap:wrap;gap:8px}
+.mchip{display:inline-flex;align-items:center;gap:7px;margin:0;padding:9px 12px;border:1px solid #d8e0ea;border-radius:11px;background:#fff;color:var(--text);font-size:15px;font-weight:600;cursor:pointer;user-select:none}
+.mchip input{width:18px;height:18px;margin:0;padding:0;accent-color:var(--navy)}
+.mchip:has(input:checked){background:var(--green-weak);border-color:var(--green);color:var(--navy)}
+.member-edit textarea{min-height:140px}
+.member-tools{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -154,6 +161,7 @@ tr.exempt{background:var(--green-weak)}
 <script>
 const KEY='badminton-scoreboard-v1';
 const HKEY='badminton-history-v1';
+const MKEY='badminton-members-v1';
 const COLORS=['#2563eb','#db2777','#0891b2','#ea580c','#7c3aed','#16a34a','#ca8a04','#475569'];
 const LEFT_BADGE='<span class="badge-left">이탈</span>';
 let S=load()||newState();
@@ -163,7 +171,7 @@ if(!S.left||typeof S.left!=='object')S.left={};
 if(!S.id)S.id=newId();
 if(!S.date)S.date=Date.now();
 // 화면 전용 상태 (저장하지 않음)
-const UI={view:'main',histIdx:null,editIdx:null,editScores:null,manage:false,board:false,boardView:'court'};
+const UI={view:'main',histIdx:null,editIdx:null,editScores:null,manage:false,board:false,boardView:'court',guests:null,checked:null,editMembers:false};
 
 function newId(){return Date.now().toString(36)+randInt(1e6).toString(36);}
 function newState(){return{phase:'setup',players:[],exempt:[1,2],feeLow:4000,feeHigh:5000,rounds:[],current:null,left:{},id:newId(),date:Date.now()};}
@@ -227,7 +235,7 @@ function parseNames(value){
 }
 
 function start(){
-  const names=parseNames($('names').value);
+  const names=currentNames();
   const msg=$('msg');
   if(names.length<4){msg.textContent=`최소 4명이 필요해요 (지금 ${names.length}명).`;return;}
   if(new Set(names).size!==names.length){msg.textContent='같은 이름이 있어요. 구분되게 바꿔 주세요 (예: 김철수A).';return;}
@@ -437,6 +445,7 @@ function reset(){
     :n?`지금까지 ${n}라운드 기록이 모두 지워지고 처음 화면으로 돌아가요.\n(종료하지 않은 모임은 지난 기록에 남지 않아요)\n계속할까요?`
     :'처음 화면으로 돌아갈까요?';
   if(!confirm(m))return;
+  UI.checked=null;UI.guests=null;
   S={...newState(),players:S.players,exempt:S.exempt,feeLow:S.feeLow,feeHigh:S.feeHigh};
   UI.manage=false;UI.editIdx=null;save();render();window.scrollTo(0,0);
 }
@@ -508,7 +517,7 @@ function exportCSV(s){
   download(`배드민턴_${fileDate(s.date)}.csv`,'\uFEFF'+rows.map(r=>r.map(cell).join(',')).join('\r\n'),'text/csv;charset=utf-8');
 }
 function exportBackup(){
-  const data={app:'badminton-scoreboard',version:1,exportedAt:Date.now(),history:loadHistory()};
+  const data={app:'badminton-scoreboard',version:1,exportedAt:Date.now(),history:loadHistory(),members:loadMembers()};
   download(`배드민턴_기록백업_${fileDate(Date.now())}.json`,JSON.stringify(data,null,2),'application/json');
 }
 function cleanSnap(s){
@@ -532,7 +541,9 @@ function importBackup(input){
         const i=h.findIndex(x=>x.id===s.id);
         if(i>=0){h[i]=s;updated++;}else{h.push(s);added++;}
       });
-      h.sort((a,b)=>b.date-a.date);saveHistory(h);render();
+      h.sort((a,b)=>b.date-a.date);saveHistory(h);
+      if(!Array.isArray(data)&&Array.isArray(data.members))mergeMembers(data.members);
+      render();
       const m=$('msg');m.className='msg ok';m.textContent=`불러왔어요: 새 기록 ${added}개, 갱신 ${updated}개`;
     }catch(e){
       const m=$('msg');m.className='msg';m.textContent='백업 파일을 읽을 수 없어요. 이 점수판에서 저장한 파일인지 확인해 주세요.';
@@ -699,16 +710,65 @@ window.addEventListener('resize',()=>{if(UI.board)fitCourts();});
 document.addEventListener('fullscreenchange',()=>{if(UI.board)render();});
 document.addEventListener('webkitfullscreenchange',()=>{if(UI.board)render();});
 
+/* ---------- 정회원 명단 (이 폰에만 저장) ---------- */
+function loadMembers(){try{const m=JSON.parse(localStorage.getItem(MKEY)||'[]');return Array.isArray(m)?m.map(String):[];}catch(e){return [];}}
+function saveMembers(list){
+  const u=[...new Set(list)].sort((a,b)=>a.localeCompare(b,'ko'));
+  try{localStorage.setItem(MKEY,JSON.stringify(u));}catch(e){alert('명단을 저장하지 못했어요.');}
+  return u;
+}
+function mergeMembers(extra){saveMembers([...loadMembers(),...extra.map(x=>String(x).trim()).filter(Boolean)]);}
+// 화면을 다시 그려도 체크·게스트 입력이 유지되도록 임시 저장
+function captureDraft(){
+  if(!$('names'))return;
+  UI.guests=$('names').value;
+  if(document.querySelector('#app .mchk'))UI.checked=[...document.querySelectorAll('#app .mchk:checked')].map(e=>e.value);
+}
+function currentNames(){
+  const m=[...document.querySelectorAll('#app .mchk:checked')].map(e=>e.value);
+  return [...m,...parseNames($('names').value)];
+}
+function openMemberEdit(){captureDraft();UI.editMembers=true;render();}
+function closeMemberEdit(){captureDraft();UI.editMembers=false;render();}
+function saveMemberText(){
+  const names=parseNames($('memberText').value),m=$('memberMsg');
+  if(new Set(names).size!==names.length){m.className='msg';m.textContent='같은 이름이 있어요. 구분되게 바꿔 주세요 (예: 김철수A).';return;}
+  captureDraft();
+  const list=saveMembers(names);
+  UI.checked=(UI.checked||[]).filter(n=>list.includes(n));
+  UI.editMembers=false;render();
+}
+function checkAll(v){document.querySelectorAll('#app .mchk').forEach(e=>e.checked=v);previewInfo();}
+function copyMembers(){
+  const t=$('memberText'),m=$('memberMsg');
+  const ok=()=>{m.className='msg ok';m.textContent='복사했어요. 메모장 등에 붙여넣어 보관해 두세요.';};
+  const fb=()=>{t.select();let d=false;try{d=document.execCommand('copy');}catch(e){}if(d)ok();else{m.className='msg';m.textContent='자동 복사가 안 돼요. 칸의 내용을 길게 눌러 복사해 주세요.';}};
+  if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(t.value).then(ok,fb);else fb();
+}
+function renderMemberBox(mem){
+  if(UI.editMembers||!mem.length){
+    return `<div class="member-edit">
+    <label>정회원 명단 (한 줄에 한 명, 또는 쉼표로 구분)</label>
+    <textarea id="memberText" rows="6" placeholder="예) 김철수&#10;이영희&#10;박민수">${esc(mem.join('\n'))}</textarea>
+    <div class="input-hint">이 명단은 이 폰에만 저장돼요. 이름이 인터넷(GitHub)에 올라가지 않아요.</div>
+    <div class="msg" id="memberMsg"></div>
+    <div class="member-tools"><button class="navy small" onclick="saveMemberText()">명단 저장</button>${mem.length?'<button class="ghost small" onclick="copyMembers()">명단 복사(백업)</button><button class="ghost small" onclick="closeMemberEdit()">닫기</button>':''}</div></div>`;
+  }
+  const on=new Set(UI.checked||[]);
+  return `<div class="member-list">${mem.map(n=>`<label class="mchip"><input type="checkbox" class="mchk" value="${esc(n)}" ${on.has(n)?'checked':''} onchange="previewInfo()"><span>${esc(n)}</span></label>`).join('')}</div>
+  <div class="member-tools"><button class="ghost small" onclick="checkAll(true)">전원 선택</button><button class="ghost small" onclick="checkAll(false)">전체 해제</button><button class="ghost small" onclick="openMemberEdit()">명단 관리</button></div>`;
+}
+
 /* ---------- 화면 ---------- */
 function previewInfo(){
   const el=$('info');if(!el)return;
-  const names=parseNames($('names').value),counts={};
+  captureDraft();const names=currentNames(),counts={};
   names.forEach(p=>counts[p]=(counts[p]||0)+1);
   const duplicates=Object.keys(counts).filter(p=>counts[p]>1);
   const uniqueCount=Object.keys(counts).length;
   const chips=$('namePreview');
   if(chips){
-    chips.innerHTML=names.length?names.map((p,i)=>`<span class="name-chip ${counts[p]>1?'duplicate':''}"><span class="num">${String(i+1).padStart(2,'0')}</span>${esc(p)}</span>`).join(''):'<div class="preview-empty">이름을 입력하면 여기에 참석자 목록이 표시돼요.</div>';
+    chips.innerHTML=names.length?names.map((p,i)=>`<span class="name-chip ${counts[p]>1?'duplicate':''}"><span class="num">${String(i+1).padStart(2,'0')}</span>${esc(p)}</span>`).join(''):'<div class="preview-empty">정회원을 체크하거나 게스트 이름을 입력하면 여기에 참석자 목록이 표시돼요.</div>';
   }
   const count=$('attendeeCount');if(count)count.textContent=`${names.length}명 입력`;
   const stats=$('previewStats');
@@ -728,10 +788,15 @@ function previewInfo(){
   }
 }
 function renderSetup(){
+  const mem=loadMembers();
+  const guests=UI.guests!=null?UI.guests:(mem.length?'':S.players.join(', '));
   return `<div class="card">
-  <div class="attendee-head"><h2>참석자 명단</h2><span class="count-pill" id="attendeeCount">0명 입력</span></div>
-  <textarea id="names" rows="4" oninput="previewInfo()" placeholder="예) 김철수, 이영희, 박민수, 최지훈">${esc(S.players.join(', '))}</textarea>
-  <div class="input-hint">이름은 쉼표 또는 줄바꿈으로 구분해요. 이름 안의 띄어쓰기는 그대로 유지돼요.</div>
+  <div class="attendee-head"><h2>오늘 참석자</h2><span class="count-pill" id="attendeeCount">0명 입력</span></div>
+  <div class="sec-title">정회원 출석부 (온 사람을 체크하세요)</div>
+  ${renderMemberBox(mem)}
+  <label>게스트 (이름을 쉼표 또는 줄바꿈으로 구분)</label>
+  <textarea id="names" rows="2" oninput="previewInfo()" placeholder="예) 홍길동, 김게스트">${esc(guests)}</textarea>
+  <div class="input-hint">이름 안의 띄어쓰기는 그대로 유지돼요. 정회원과 같은 이름의 게스트가 있으면 구분되게 적어 주세요.</div>
   <div class="preview-panel">
     <div class="preview-title"><span>등록 미리보기</span><span>입력 즉시 반영</span></div>
     <div class="chips" id="namePreview"></div>
@@ -877,7 +942,7 @@ function renderHistory(){
   }).join('');
   return html+`<div class="btns"><button class="ghost" onclick="exportBackup()">전체 백업 파일 저장</button><button class="ghost" onclick="$('importFile').click()">백업 불러오기</button></div>
   <input type="file" id="importFile" accept=".json,application/json" style="display:none" onchange="importBackup(this)">
-  <p class="sub">기록은 이 기기의 이 브라우저에만 저장돼요. 휴대폰을 바꾸거나 브라우저 데이터를 지우기 전에 백업 파일을 저장해 두세요.</p>
+  <p class="sub">기록과 정회원 명단은 이 기기의 이 브라우저에만 저장돼요 (백업 파일에 함께 들어가요). 휴대폰을 바꾸거나 브라우저 데이터를 지우기 전에 백업 파일을 저장해 두세요.</p>
   <div class="msg" id="msg"></div></div>`;
 }
 function render(){
@@ -907,4 +972,4 @@ if('serviceWorker' in navigator&&location.protocol.startsWith('http')){
 }
 </script>
 </body>
-</html>
+</html>
