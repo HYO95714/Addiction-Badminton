@@ -3,14 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>배드민턴 모임 점수판</title>
+<title>Addiction 정기 운동 점수판</title>
 <meta name="theme-color" content="#172b4d">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="배드민턴">
+<meta name="apple-mobile-web-app-title" content="Addiction">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
 <style>
 :root{--bg:#f3f6fa;--card:#fff;--line:#e2e8f0;--text:#172033;--sub:#64748b;--navy:#172b4d;--navy2:#243f68;--green:#168653;--green-weak:#e8f5ee;--warn:#b45309;--shadow:0 8px 24px rgba(23,43,77,.06)}
@@ -151,11 +151,18 @@ tr.exempt{background:var(--green-weak)}
 .mchip:has(input:checked){background:var(--green-weak);border-color:var(--green);color:var(--navy)}
 .member-edit textarea{min-height:140px}
 .member-tools{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.pchip{display:inline-block;margin:2px 4px 2px 0;padding:6px 10px;border:1px solid #d8e0ea;border-radius:9px;background:#fff;font-size:14px;font-weight:600;color:var(--text)}
+.pchip.sel{background:#fff3cd;border-color:#e0a800}
+.mchip.on{background:var(--green-weak);border-color:var(--green);color:var(--navy)}
+.seg{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:12px 0 4px}
+.seg button{font-size:13px;padding:7px 11px}
+.seg button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+td.drop{color:#94a3b8;text-decoration:line-through}
 </style>
 </head>
 <body>
 <main>
-<div class="topbar"><h1>🏸 배드민턴 모임 점수판</h1><div class="top-actions" id="topActions"></div></div>
+<div class="topbar"><h1>🏸 Addiction 정기 운동 점수판</h1><div class="top-actions" id="topActions"></div></div>
 <div id="app"></div>
 </main>
 <script>
@@ -171,7 +178,7 @@ if(!S.left||typeof S.left!=='object')S.left={};
 if(!S.id)S.id=newId();
 if(!S.date)S.date=Date.now();
 // 화면 전용 상태 (저장하지 않음)
-const UI={view:'main',histIdx:null,editIdx:null,editScores:null,manage:false,board:false,boardView:'court',guests:null,checked:null,editMembers:false};
+const UI={view:'main',histIdx:null,editIdx:null,editScores:null,manage:false,board:false,boardView:'court',guests:null,checked:null,editMembers:false,swapSel:null,restPick:false,restSel:[]};
 
 function newId(){return Date.now().toString(36)+randInt(1e6).toString(36);}
 function newState(){return{phase:'setup',players:[],exempt:[1,2],feeLow:4000,feeHigh:5000,rounds:[],current:null,left:{},id:newId(),date:Date.now()};}
@@ -307,19 +314,25 @@ function makeBalancedAssignment(playing){
   return assign;
 }
 
+// 휴식자 뽑기: 지정한 사람 먼저, 부족한 자리는 '적게 쉰 순 → 직전 라운드에 쉰 사람은 뒤로 → 무작위'
+function pickRest(act,forced){
+  const r=act.length%4,f=forced.filter(p=>act.includes(p));
+  let need=r;while(need<f.length)need+=4;      // 경기 인원이 4의 배수가 되도록
+  if(act.length-need<4)return null;
+  const previousRest=new Set(S.rounds.length?S.rounds[S.rounds.length-1].rest||[]:[]);
+  const pool=act.filter(p=>!f.includes(p)).map(p=>({p,c:restCount(p),last:previousRest.has(p)?1:0,k:randInt(1000000)}));
+  pool.sort((a,b)=>a.c-b.c||a.last-b.last||a.k-b.k);
+  return [...f,...pool.slice(0,need-f.length).map(x=>x.p)];
+}
 function draw(){
-  const act=active(),r=act.length%4;
+  const act=active();
   if(act.length<4){alert('남은 인원이 4명 미만이라 추첨할 수 없어요.');return;}
-  let rest=[];
-  if(r){
-    const previousRest=new Set(S.rounds.length?S.rounds[S.rounds.length-1].rest||[]:[]);
-    const pool=act.map(p=>({p,c:restCount(p),last:previousRest.has(p)?1:0,k:randInt(1000000)}));
-    pool.sort((a,b)=>a.c-b.c||a.last-b.last||a.k-b.k);
-    rest=pool.slice(0,r).map(x=>x.p);
-  }
+  const forced=(S.forced||[]).filter(p=>act.includes(p));S.forced=[];
+  const rest=pickRest(act,forced);
+  if(!rest){alert('쉬는 사람이 너무 많아서 경기를 만들 수 없어요.');return;}
   const playing=act.filter(p=>!rest.includes(p));
-  S.current={assign:makeBalancedAssignment(playing),rest,scores:{}};
-  UI.editIdx=null;
+  S.current={assign:makeBalancedAssignment(playing),rest,scores:{},forced};
+  UI.editIdx=null;UI.swapSel=null;
   save();render();window.scrollTo(0,0);
 }
 
@@ -329,6 +342,7 @@ function redraw(){
   const m=c.orig?'이 라운드를 새로 추첨하면 원래 팀 배정과 점수가 사라져요. 계속할까요?'
     :hasScore?'입력한 점수가 지워져요. 다시 추첨할까요?':'이번 라운드를 다시 추첨할까요?';
   if(!confirm(m))return;
+  S.forced=(c.forced||[]).slice();
   draw();
 }
 
@@ -391,7 +405,7 @@ function toggleManage(){
 function markLeft(i){
   const p=S.players[i],c=S.current,inGame=!!(c&&c.assign[p]!=null);
   if(inGame&&c.orig){alert('지금은 지난 라운드 점수를 다시 입력하는 중이에요. 먼저 점수를 저장하거나 돌아가기를 취소한 뒤 이탈 처리해 주세요.');return;}
-  let m=`${p} 님을 이탈 처리할까요?\n다음 추첨부터 빠지고, 지금까지 기록은 경기당 평균 점수로 순위에 남아요.`;
+  let m=`${p} 님을 이탈 처리할까요?\n다음 추첨부터 빠지고, 지금까지 기록은 순위에 그대로 남아요.`;
   if(inGame)m+=`\n\n⚠️ ${p} 님이 이번 라운드 경기에 배정돼 있어서, 이번 라운드는 남은 인원으로 다시 추첨돼요.\n(경기 도중 다친 거라면 취소를 누르고 점수를 먼저 저장해 주세요.)`;
   if(!confirm(m))return;
   S.left[p]=S.rounds.length;
@@ -451,19 +465,40 @@ function reset(){
 }
 
 /* ---------- 순위 ---------- */
+/* 순위 방식: 경기 수가 같으면 합계, 다르면 '상위 K경기 합계'(기본) 또는 '경기당 평균' */
+function rankMode(){return uneven()?(S.rankMode==='avg'?'avg':'best'):'total';}
+function countedK(){const g=active().map(played);return g.length?Math.min(...g):0;}
+function scoreList(p){const out=[];S.rounds.forEach((r,i)=>{if(r.assign[p]!=null)out.push({i,v:r.scores[r.assign[p]]});});return out;}
+function bestOf(p,K){
+  const l=scoreList(p);
+  if(l.length>=K){
+    const top=l.slice().sort((a,b)=>b.v-a.v||a.i-b.i).slice(0,K);
+    return {sum:top.reduce((a,x)=>a+x.v,0),keep:new Set(top.map(x=>x.i))};
+  }
+  return {sum:l.length?l.reduce((a,x)=>a+x.v,0)/l.length*K:0,keep:null}; // 경기 수가 모자라면 평균×K로 환산
+}
+const fmtScore=v=>Number.isInteger(v)?String(v):v.toFixed(1);
+function modeText(){return rankMode()==='best'?`높은 점수 ${countedK()}경기 합계`:'경기당 평균 점수';}
 function ranking(){
-  const list=S.players.map(p=>({name:p,left:isLeft(p),total:total(p),games:played(p),avg:avg(p)})).sort((a,b)=>b.avg-a.avg);
+  const mode=rankMode(),K=countedK();
+  const list=S.players.map(p=>{
+    const b=bestOf(p,K);
+    const x={name:p,left:isLeft(p),total:total(p),games:played(p),avg:avg(p),best:b.sum};
+    x.drop=(mode==='best'&&b.keep)?scoreList(p).filter(e=>!b.keep.has(e.i)).map(e=>e.i):[];
+    x.score=mode==='best'?x.best:x.avg;
+    return x;
+  }).sort((a,b)=>b.score-a.score);
   list.forEach((x,i)=>{
-    x.rank=(i>0&&Math.abs(x.avg-list[i-1].avg)<1e-9)?list[i-1].rank:i+1;
+    x.rank=(i>0&&Math.abs(x.score-list[i-1].score)<1e-9)?list[i-1].rank:i+1;
     x.fee=S.exempt.includes(x.rank)?S.feeLow:S.feeHigh;
   });
   return list;
 }
 function snapshot(){
   const list=ranking();
-  return {id:S.id,date:S.date,roundCount:S.rounds.length,uneven:uneven(),exempt:S.exempt.slice(),feeLow:S.feeLow,feeHigh:S.feeHigh,
+  return {id:S.id,date:S.date,roundCount:S.rounds.length,uneven:uneven(),mode:rankMode(),k:countedK(),exempt:S.exempt.slice(),feeLow:S.feeLow,feeHigh:S.feeHigh,
     sum:list.reduce((a,x)=>a+x.fee,0),
-    rows:list.map(x=>({rank:x.rank,name:x.name,left:x.left,total:x.total,games:x.games,avg:x.avg,fee:x.fee,
+    rows:list.map(x=>({rank:x.rank,name:x.name,left:x.left,total:x.total,games:x.games,avg:x.avg,score:x.score,drop:x.drop,fee:x.fee,
       per:S.rounds.map(r=>r.assign[x.name]!=null?r.scores[r.assign[x.name]]:((r.rest||[]).includes(x.name)?'휴':'-'))}))};
 }
 function archive(){
@@ -471,13 +506,18 @@ function archive(){
   if(i>=0)h[i]=snap;else h.unshift(snap);
   saveHistory(h);
 }
+function snapMode(s){return s.mode||(s.uneven?'avg':'total');}
 function resultText(s){
-  const d=new Date(s.date);
-  let t=`🏸 배드민턴 결과 (${d.getMonth()+1}/${d.getDate()}, ${s.roundCount}라운드)\n`;
-  if(s.uneven)t+=`(휴식·이탈자가 있어 경기당 평균 점수로 순위를 매겼어요)\n`;
-  s.rows.forEach(x=>t+=s.uneven
-    ?`${x.rank}위 ${x.name}${x.left?'(이탈)':''} 평균 ${x.avg.toFixed(1)}점 (${x.total}점/${x.games}경기) · ${won(x.fee)}\n`
-    :`${x.rank}위 ${x.name} ${x.total}점 · ${won(x.fee)}\n`);
+  const d=new Date(s.date),m=snapMode(s);
+  let t=`🏸 Addiction 정기 운동 결과 (${d.getMonth()+1}/${d.getDate()}, ${s.roundCount}라운드)\n`;
+  if(m==='best')t+=`(경기 수가 달라서 모두 ${s.k}경기 기준, 높은 점수 ${s.k}경기 합계로 순위를 매겼어요)\n`;
+  else if(m==='avg')t+=`(휴식·이탈자가 있어 경기당 평균 점수로 순위를 매겼어요)\n`;
+  s.rows.forEach(x=>{
+    const nm=x.name+(x.left&&m!=='total'?'(이탈)':'');
+    if(m==='best')t+=`${x.rank}위 ${nm} ${fmtScore(x.score)}점 (${x.games}경기 중 상위 ${s.k}경기) · ${won(x.fee)}\n`;
+    else if(m==='avg')t+=`${x.rank}위 ${nm} 평균 ${x.avg.toFixed(1)}점 (${x.total}점/${x.games}경기) · ${won(x.fee)}\n`;
+    else t+=`${x.rank}위 ${x.name} ${x.total}점 · ${won(x.fee)}\n`;
+  });
   return t+`\n💰 모임통장 입금 합계: ${won(s.sum)}`;
 }
 
@@ -511,21 +551,21 @@ function download(name,content,type){
 function exportCSV(s){
   const cell=v=>{const t=String(v);return /[",\r\n]/.test(t)?`"${t.replace(/"/g,'""')}"`:t;};
   const safe=t=>/^[=+\-@]/.test(t)?"'"+t:t;
-  const rows=[['순위','이름','상태',...Array.from({length:s.roundCount},(_,i)=>`${i+1}R`),'합계','경기','평균','입금액']];
-  s.rows.forEach(x=>rows.push([x.rank,safe(x.name),x.left?'이탈':'',...x.per,x.total,x.games,x.avg.toFixed(1),x.fee]));
+  const rows=[['순위','이름','상태',...Array.from({length:s.roundCount},(_,i)=>`${i+1}R`),'합계','경기','평균','반영점수','입금액']];
+  s.rows.forEach(x=>rows.push([x.rank,safe(x.name),x.left?'이탈':'',...x.per,x.total,x.games,x.avg.toFixed(1),fmtScore(x.score!=null?x.score:x.avg),x.fee]));
   rows.push([],['입금 합계',s.sum]);
-  download(`배드민턴_${fileDate(s.date)}.csv`,'\uFEFF'+rows.map(r=>r.map(cell).join(',')).join('\r\n'),'text/csv;charset=utf-8');
+  download(`Addiction_${fileDate(s.date)}.csv`,'\uFEFF'+rows.map(r=>r.map(cell).join(',')).join('\r\n'),'text/csv;charset=utf-8');
 }
 function exportBackup(){
   const data={app:'badminton-scoreboard',version:1,exportedAt:Date.now(),history:loadHistory(),members:loadMembers()};
-  download(`배드민턴_기록백업_${fileDate(Date.now())}.json`,JSON.stringify(data,null,2),'application/json');
+  download(`Addiction_기록백업_${fileDate(Date.now())}.json`,JSON.stringify(data,null,2),'application/json');
 }
 function cleanSnap(s){
   if(!s||!Array.isArray(s.rows))return null;
   const num=v=>Number.isFinite(+v)?+v:0;
-  return {id:String(s.id||newId()),date:num(s.date)||Date.now(),roundCount:num(s.roundCount),uneven:!!s.uneven,
+  return {id:String(s.id||newId()),date:num(s.date)||Date.now(),roundCount:num(s.roundCount),uneven:!!s.uneven,mode:['best','avg','total'].includes(s.mode)?s.mode:undefined,k:num(s.k),
     exempt:Array.isArray(s.exempt)?s.exempt.map(num):[],feeLow:num(s.feeLow),feeHigh:num(s.feeHigh),sum:num(s.sum),
-    rows:s.rows.map(x=>({rank:num(x.rank),name:String(x.name??''),left:!!x.left,total:num(x.total),games:num(x.games),avg:num(x.avg),fee:num(x.fee),
+    rows:s.rows.map(x=>({rank:num(x.rank),name:String(x.name??''),left:!!x.left,total:num(x.total),games:num(x.games),avg:num(x.avg),score:x.score!=null?num(x.score):undefined,drop:Array.isArray(x.drop)?x.drop.map(num):[],fee:num(x.fee),
       per:Array.isArray(x.per)?x.per.map(v=>typeof v==='number'?v:String(v)):[]}))};
 }
 function importBackup(input){
@@ -644,7 +684,7 @@ function boardRankHtml(){
   return `<div class="bd-rank">${list.map(x=>`<div class="brank-row${S.exempt.includes(x.rank)?' ex':''}">
     <span class="br-rank">${x.rank<=3?medal[x.rank-1]:x.rank}</span>
     <span class="br-name">${esc(x.name)}${x.left?'<small>이탈</small>':''}</span>
-    <span class="br-score">${u?x.avg.toFixed(1):x.total}<small>${u?'평균':'점'}</small></span>
+    <span class="br-score">${!u?`${x.total}<small>점</small>`:(rankMode()==='best'?`${fmtScore(x.score)}<small>상위${countedK()}</small>`:`${x.avg.toFixed(1)}<small>평균</small>`)}</span>
     ${u?`<span class="br-sub">${x.games}경기</span>`:''}${done?`<span class="br-sub">${won(x.fee)}</span>`:''}
   </div>`).join('')}</div>`;
 }
@@ -812,8 +852,10 @@ function renderSetup(){
   <div class="msg" id="msg"></div>
   <div class="btns"><button class="primary" onclick="start()">모임 시작 · 1라운드 추첨</button></div></div>`;
 }
+const pchip=p=>`<button type="button" class="pchip${UI.swapSel===p?' sel':''}" onclick="pickPlayer(${S.players.indexOf(p)})">${esc(p)}</button>`;
 function teamRow(assign,scores,t,handler){
-  const names=S.players.filter(p=>assign[p]===t).map(p=>esc(p)+(isLeft(p)?LEFT_BADGE:'')).join(' · ');
+  const swap=handler==='setScore';
+  const names=S.players.filter(p=>assign[p]===t).map(p=>swap?pchip(p):esc(p)+(isLeft(p)?LEFT_BADGE:'')).join(swap?'':' · ');
   const v=scores[t]??'';
   return `<div class="team"><span class="tag" style="background:${COLORS[(t-1)%COLORS.length]}">${t}번</span>
   <span class="names">${names}</span>
@@ -824,16 +866,65 @@ function courtsHtml(assign,scores,handler){
   for(let k=0;k<T/2;k++)h+=`<div class="court"><div class="court-title">${courtName(k)}</div>${teamRow(assign,scores,2*k+1,handler)}<div class="vs">vs</div>${teamRow(assign,scores,2*k+2,handler)}</div>`;
   return h;
 }
+// 이름 두 명을 차례로 누르면 서로 자리 교환 (휴식자와도 교환 가능)
+function pickPlayer(i){
+  const c=S.current,p=S.players[i];
+  if(!c)return;
+  if(UI.swapSel==null||UI.swapSel===p){UI.swapSel=UI.swapSel===p?null:p;render();return;}
+  const a=UI.swapSel,b=p;UI.swapSel=null;
+  const rest=c.rest||(c.rest=[]),ra=rest.indexOf(a),rb=rest.indexOf(b);
+  if(ra>=0&&rb>=0){render();return;}
+  if(ra<0&&rb<0){const t=c.assign[a];c.assign[a]=c.assign[b];c.assign[b]=t;}
+  else{
+    const rester=ra>=0?a:b,player=ra>=0?b:a;
+    c.assign[rester]=c.assign[player];delete c.assign[player];
+    rest[rest.indexOf(rester)]=player;
+  }
+  save();render();
+}
+function toggleRestPick(){
+  UI.restPick=!UI.restPick;
+  if(UI.restPick)UI.restSel=S.current?(S.current.rest||[]).slice():(S.forced||[]).filter(p=>!isLeft(p));
+  render();
+}
+function togglePickRest(i){
+  const p=S.players[i],a=UI.restSel,j=a.indexOf(p);
+  if(j>=0)a.splice(j,1);else a.push(p);
+  render();
+}
+function applyRestPick(){
+  const act=active(),f=UI.restSel.filter(p=>act.includes(p));
+  const r=act.length%4;let need=r;while(need<f.length)need+=4;
+  if(act.length-need<4){alert('쉬는 사람이 너무 많아서 경기를 만들 수 없어요.');return;}
+  if(S.current){
+    if((Object.values(S.current.scores).some(hasVal)||S.current.orig)&&!confirm('이 라운드를 새로 추첨하면 입력한 점수(또는 원래 배정)가 사라져요. 계속할까요?'))return;
+    S.forced=f;UI.restPick=false;draw();
+  }else{S.forced=f;UI.restPick=false;save();render();}
+}
+function restPickHtml(){
+  const act=active(),f=UI.restSel||[],r=act.length%4;
+  let need=r;while(need<f.length)need+=4;
+  const extra=Math.max(0,need-f.length);
+  return `<div class="card"><h2>🛌 휴식 지정</h2>
+  <div class="sec-title">쉬게 할 사람을 누르세요 (늦게 온 사람 등)</div>
+  <div class="member-list">${act.map(p=>`<button type="button" class="mchip${f.includes(p)?' on':''}" onclick="togglePickRest(${S.players.indexOf(p)})">${esc(p)}</button>`).join('')}</div>
+  <p class="sub">${f.length?`지정 ${f.length}명${extra?` + 자동 보충 ${extra}명 (경기 인원을 4의 배수로 맞추려고, 가장 적게 쉰 사람부터 채워요)`:''}`:'선택한 사람은 이번 라운드에 쉬어요. 인원이 맞도록 부족한 휴식자는 자동으로 채워져요.'}</p>
+  <div class="btns"><button class="navy small" onclick="applyRestPick()">${S.current?'이대로 다시 추첨':'다음 추첨에 적용'}</button><button class="ghost small" onclick="toggleRestPick()">닫기</button></div></div>`;
+}
+function forcedNote(){
+  const f=(S.forced||[]).filter(p=>!isLeft(p));
+  return f.length?`<div class="rest-box">🛌 다음 라운드 휴식 지정: <b>${f.map(esc).join(', ')}</b></div>`:'';
+}
 function renderRound(){
   const c=S.current,rest=c.rest||[],rn=S.rounds.length+1,again=!!c.orig;
   let h=`<div class="card"><h2>${rn}라운드 ${again?'점수 다시 입력':'추첨 결과'}</h2>`;
-  if(rest.length)h+=`<div class="rest-box">😴 이번 라운드 휴식: <b>${rest.map(p=>`${esc(p)}(${restCount(p)+1}번째)`).join(', ')}</b></div>`;
+  if(rest.length)h+=`<div class="rest-box">😴 이번 라운드 휴식: ${rest.map(p=>`${pchip(p)}<small>(${restCount(p)+1}번째)</small>`).join(' ')}</div>`;
   h+=courtsHtml(c.assign,c.scores,'setScore');
   const back=again?'← 돌아가기 취소':(S.rounds.length?'← 추첨 취소':'← 설정으로 돌아가기');
-  return h+`<p class="sub">경기가 끝나면 팀 점수만 입력하세요. 팀원 모두에게 같은 점수가 기록돼요.</p>
+  return h+`<p class="sub">🔀 이름 두 명을 차례로 누르면 서로 자리가 바뀌어요 (휴식자와도 가능). 경기가 끝나면 팀 점수만 입력하세요. 팀원 모두에게 같은 점수가 기록돼요.</p>
   <div class="msg" id="msg"></div>
   <div class="btns"><button class="primary" onclick="saveRound()">${rn}라운드 점수 저장</button></div>
-  <div class="btns"><button class="ghost" onclick="cancelDraw()">${back}</button><button class="ghost" onclick="redraw()">🔄 다시 추첨</button><button class="ghost" onclick="toggleManage()">⚙️ 참석자 · 설정</button></div></div>`;
+  <div class="btns"><button class="ghost" onclick="cancelDraw()">${back}</button><button class="ghost" onclick="redraw()">🔄 다시 추첨</button><button class="ghost" onclick="toggleRestPick()">🛌 휴식 지정</button><button class="ghost" onclick="toggleManage()">⚙️ 참석자 · 설정</button></div></div>`;
 }
 function renderEdit(){
   const i=UI.editIdx,r=S.rounds[i];
@@ -850,15 +941,15 @@ function fairHint(){
   if(!uneven())return '';
   const k=roundsUntilEven();
   if(k===0)return `<div class="hint">✅ 지금은 남아 있는 사람 모두가 같은 경기 수를 뛰었어요. 여기서 끝내는 게 가장 공정해요.</div>`;
-  if(k)return `<div class="hint">ℹ️ 남아 있는 사람 모두가 같은 경기 수가 되려면 <b>${S.rounds.length+k}라운드</b>에서 끝내면 돼요 (${k}라운드 더). 중간에 끝내도 경기당 평균 점수로 순위를 매기니까 괜찮아요.</div>`;
-  return `<div class="hint">ℹ️ 사람마다 경기 수가 달라서 경기당 평균 점수로 순위를 매겨요.</div>`;
+  if(k)return `<div class="hint">ℹ️ 남아 있는 사람 모두가 같은 경기 수가 되려면 <b>${S.rounds.length+k}라운드</b>에서 끝내면 돼요 (${k}라운드 더). 중간에 끝내도 ${modeText()}로 순위를 매기니까 괜찮아요.</div>`;
+  return `<div class="hint">ℹ️ 사람마다 경기 수가 달라서 ${modeText()}로 순위를 매겨요.</div>`;
 }
 function renderBetween(){
   const n=S.rounds.length,canDraw=active().length>=4;
-  return `<div class="card"><h2>${n}라운드 저장 완료</h2>${fairHint()}
+  return `<div class="card"><h2>${n}라운드 저장 완료</h2>${fairHint()}${forcedNote()}
   ${canDraw?`<div class="btns"><button class="primary" onclick="draw()">${n+1}라운드 추첨</button></div>`:''}
   <div class="btns"><button class="full" onclick="finish()">모든 라운드 종료 · 순위 보기</button></div>
-  <div class="btns"><button class="ghost" onclick="goBackLast()">← ${n}라운드로 돌아가기</button><button class="ghost" onclick="toggleManage()">⚙️ 참석자 · 설정</button></div>
+  <div class="btns"><button class="ghost" onclick="goBackLast()">← ${n}라운드로 돌아가기</button><button class="ghost" onclick="toggleRestPick()">🛌 다음 라운드 휴식 지정</button><button class="ghost" onclick="toggleManage()">⚙️ 참석자 · 설정</button></div>
   <div class="edit-rounds"><span class="sub">라운드 점수 수정:</span>${S.rounds.map((_,i)=>`<button class="ghost small" onclick="openEdit(${i})">${i+1}R</button>`).join('')}</div></div>`;
 }
 function renderManage(){
@@ -884,42 +975,67 @@ function renderManage(){
 }
 function renderBoard(){
   if(!S.rounds.length)return '';
-  const u=uneven();let hasOut=false;
+  const u=uneven(),mode=rankMode(),K=countedK();let hasOut=false,hasDrop=false;
+  const info={};ranking().forEach(x=>info[x.name]=x);
   let h=`<div class="card"><h2>개인별 점수</h2><div class="scroll"><table><tr><th class="name">이름</th>`;
   S.rounds.forEach((_,i)=>h+=`<th>${i+1}R</th>`);
-  h+=`<th>합계</th>${u?'<th>경기</th><th>평균</th>':''}</tr>`;
+  h+=`<th>합계</th>${u?(mode==='best'?`<th>경기</th><th>상위${K}</th>`:'<th>경기</th><th>평균</th>'):''}</tr>`;
   S.players.forEach(p=>{
+    const x=info[p];
     h+=`<tr><td class="name">${esc(p)}${isLeft(p)?LEFT_BADGE:''}</td>`;
-    S.rounds.forEach(r=>{
-      if(r.assign[p]!=null)h+=`<td>${r.scores[r.assign[p]]}</td>`;
+    S.rounds.forEach((r,i)=>{
+      if(r.assign[p]!=null){const dr=x.drop.includes(i);if(dr)hasDrop=true;h+=`<td${dr?' class="drop"':''}>${r.scores[r.assign[p]]}</td>`;}
       else if((r.rest||[]).includes(p))h+='<td class="rest">휴</td>';
       else{hasOut=true;h+='<td class="out">-</td>';}
     });
-    h+=`<td class="total">${total(p)}</td>${u?`<td>${played(p)}</td><td class="total">${avg(p).toFixed(1)}</td>`:''}</tr>`;
+    h+=`<td class="total">${total(p)}</td>${u?`<td>${played(p)}</td><td class="total">${mode==='best'?fmtScore(x.best):avg(p).toFixed(1)}</td>`:''}</tr>`;
   });
-  return h+`</table></div>${hasOut?'<p class="sub">휴 = 휴식 · - = 이탈로 빠진 라운드</p>':''}</div>`;
+  return h+`</table></div>${hasOut?'<p class="sub">휴 = 휴식 · - = 이탈로 빠진 라운드</p>':''}${hasDrop?`<p class="sub">취소선 = 상위 ${K}경기 계산에서 빠진 점수</p>`:''}</div>`;
 }
 function rankTable(s){
-  let h=`<div class="scroll"><table><tr><th>순위</th><th class="name">이름</th>${s.uneven?'<th>평균</th><th>합계</th><th>경기</th>':'<th>합계</th>'}<th>입금액</th></tr>`;
-  s.rows.forEach(x=>h+=`<tr class="${s.exempt.includes(x.rank)?'exempt':''}"><td>${x.rank}</td><td class="name">${esc(x.name)}${x.left?LEFT_BADGE:''}</td>${s.uneven
-    ?`<td class="total">${x.avg.toFixed(1)}</td><td>${x.total}</td><td>${x.games}</td>`
-    :`<td class="total">${x.total}</td>`}<td>${won(x.fee)}</td></tr>`);
+  const m=snapMode(s),k=s.k||0;
+  const head=m==='best'?`<th>상위${k}경기</th><th>전체합계</th><th>경기</th>`:m==='avg'?'<th>평균</th><th>합계</th><th>경기</th>':'<th>합계</th>';
+  let h=`<div class="scroll"><table><tr><th>순위</th><th class="name">이름</th>${head}<th>입금액</th></tr>`;
+  s.rows.forEach(x=>{
+    const cells=m==='best'?`<td class="total">${fmtScore(x.score)}</td><td>${x.total}</td><td>${x.games}</td>`
+      :m==='avg'?`<td class="total">${x.avg.toFixed(1)}</td><td>${x.total}</td><td>${x.games}</td>`
+      :`<td class="total">${x.total}</td>`;
+    h+=`<tr class="${s.exempt.includes(x.rank)?'exempt':''}"><td>${x.rank}</td><td class="name">${esc(x.name)}${x.left?LEFT_BADGE:''}</td>${cells}<td>${won(x.fee)}</td></tr>`;
+  });
   return h+'</table></div>';
 }
 function snapBoard(s){
+  const m=snapMode(s);let hasDrop=false;
   let h=`<div class="scroll"><table><tr><th class="name">이름</th>`;
   for(let i=0;i<s.roundCount;i++)h+=`<th>${i+1}R</th>`;
   h+='<th>합계</th></tr>';
   s.rows.forEach(x=>{
-    h+=`<tr><td class="name">${esc(x.name)}</td>`+x.per.map(v=>v==='휴'?'<td class="rest">휴</td>':v==='-'?'<td class="out">-</td>':`<td>${esc(v)}</td>`).join('')+`<td class="total">${x.total}</td></tr>`;
+    h+=`<tr><td class="name">${esc(x.name)}</td>`+x.per.map((v,i)=>{
+      if(v==='휴')return '<td class="rest">휴</td>';
+      if(v==='-')return '<td class="out">-</td>';
+      const dr=m==='best'&&(x.drop||[]).includes(i);if(dr)hasDrop=true;
+      return `<td${dr?' class="drop"':''}>${esc(v)}</td>`;
+    }).join('')+`<td class="total">${x.total}</td></tr>`;
   });
-  return h+'</table></div>';
+  return h+`</table></div>${hasDrop?`<p class="sub">취소선 = 상위 ${s.k}경기 계산에서 빠진 점수</p>`:''}`;
+}
+function setRankMode(m){S.rankMode=m;save();render();}
+function rankModeBar(){
+  if(!uneven())return '';
+  const m=rankMode(),K=countedK();
+  return `<div class="seg"><span class="sub">순위 기준</span><button class="${m==='best'?'on':''}" onclick="setRankMode('best')">상위 ${K}경기 합계</button><button class="${m==='avg'?'on':''}" onclick="setRankMode('avg')">경기당 평균</button></div>`;
+}
+function rankNote(s){
+  const m=snapMode(s);
+  if(m==='best')return `경기 수가 달라서 모두 ${s.k}경기 기준으로 계산했어요. 사람마다 점수가 높은 ${s.k}경기만 합산해요. `;
+  if(m==='avg')return '휴식·이탈자가 있어 경기당 평균 점수로 순위를 매겼어요. ';
+  return '';
 }
 function renderResult(){
   const s=snapshot();
-  return `<div class="card"><h2>최종 순위 (${s.roundCount}라운드)</h2>${rankTable(s)}
+  return `<div class="card"><h2>최종 순위 (${s.roundCount}라운드)</h2>${rankTable(s)}${rankModeBar()}
   <div class="summary">모임통장 입금 합계: ${won(s.sum)}</div>
-  <p class="sub">${s.uneven?'휴식·이탈자가 있어 경기당 평균 점수로 순위를 매겼어요. ':''}동점자는 같은 순위예요. 면제 등수(${fmtRanks(s.exempt)}위)에 동점이 걸리면 모두 면제돼요. 결과는 '지난 기록'에 자동 저장돼요.</p>
+  <p class="sub">${rankNote(s)}동점자는 같은 순위예요. 면제 등수(${fmtRanks(s.exempt)}위)에 동점이 걸리면 모두 면제돼요. 결과는 '지난 기록'에 자동 저장돼요.</p>
   <div class="btns"><button class="primary" onclick="copyCurrent()">결과 복사 (단톡방 공유용)</button></div>
   <div class="msg" id="msg"></div>
   <div class="btns"><button class="ghost" onclick="exportCSV(snapshot())">엑셀(CSV)로 저장</button><button class="ghost" onclick="backToPlay()">라운드 더 진행하기</button><button class="ghost" onclick="reset()">새 모임 시작</button></div></div>`;
@@ -946,6 +1062,8 @@ function renderHistory(){
   <div class="msg" id="msg"></div></div>`;
 }
 function render(){
+  if(!S.current)UI.swapSel=null;
+  if(S.phase!=='play')UI.restPick=false;
   if(S.phase==='play'&&!S.current&&!S.rounds.length)S.phase='setup';
   if(UI.board&&(S.phase==='setup'||UI.view==='history')){UI.board=false;document.body.style.overflow='';keepAwake(false);}
   let h;
@@ -953,6 +1071,7 @@ function render(){
   else if(S.phase==='setup')h=renderSetup();
   else if(S.phase==='play'){
     h=(UI.editIdx!=null&&S.rounds[UI.editIdx])?renderEdit():(S.current?renderRound():renderBetween());
+    if(UI.restPick&&UI.editIdx==null)h+=restPickHtml();
     if(UI.manage)h+=renderManage();
     h+=renderBoard();
   }
