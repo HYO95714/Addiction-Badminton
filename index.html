@@ -475,7 +475,7 @@ const isK=m=>m==='first'||m==='best';
 const kLabel=(m,k)=>(m==='first'?'처음 ':'상위 ')+k+'경기';
 function minGames(){const g=active().map(played);return g.length?Math.min(...g):0;}
 function kCapActive(){return S.kFixed>0&&S.kFixed<minGames();}
-function rankMode(){return(uneven()||kCapActive())?(S.rankMode==='avg'?'avg':'first'):'total';}
+function rankMode(){return(uneven()||kCapActive())?(S.rankMode==='avg'||minGames()<1?'avg':'first'):'total';}
 function countedK(){const m=minGames();return S.kFixed>0?Math.min(S.kFixed,m):m;}
 function scoreList(p){const out=[];S.rounds.forEach((r,i)=>{if(r.assign[p]!=null)out.push({i,v:r.scores[r.assign[p]]});});return out;}
 // 각자 '처음 K경기'(라운드 순서대로)만 반영. K경기보다 적게 뛴 사람(이탈자)은 평균×K로 환산
@@ -987,6 +987,17 @@ function renderManage(){
   <div class="btns"><button class="full" onclick="saveSettings()">설정 저장</button></div>
   <div class="btns"><button class="ghost danger" onclick="reset()">기록 지우고 처음부터</button></div></div>`;
 }
+function renderLiveRank(){
+  if(!S.rounds.length)return '';
+  const mode=rankMode(),K=countedK(),list=ranking(),n=S.rounds.length;
+  const head=mode==='first'?`처음${K}경기`:mode==='avg'?'평균':'합계';
+  let h=`<div class="card"><h2>현재 순위 (${n}라운드 기준)</h2><div class="scroll"><table><tr><th>순위</th><th class="name">이름</th><th>${head}</th>${mode==='total'?'':'<th>경기</th>'}</tr>`;
+  list.forEach(x=>{
+    const v=mode==='avg'?x.avg.toFixed(1):mode==='first'?fmtScore(x.score):x.total;
+    h+=`<tr><td>${x.rank}</td><td class="name">${esc(x.name)}${x.left?LEFT_BADGE:''}</td><td class="total">${v}</td>${mode==='total'?'':`<td>${x.games}</td>`}</tr>`;
+  });
+  return h+`</table></div><p class="sub">${mode==='total'?'모두 같은 경기 수라 합계 순서예요.':`순위 기준: ${modeText()}${minGames()<1?' (아직 못 뛴 사람이 있어 임시로 평균 기준이에요)':''}`}. 라운드가 끝날 때마다 바뀌어요.</p></div>`;
+}
 function renderBoard(){
   if(!S.rounds.length)return '';
   const mode=rankMode(),u=mode!=='total',K=countedK();let hasOut=false,hasDrop=false;
@@ -1088,7 +1099,7 @@ function render(){
     h=(UI.editIdx!=null&&S.rounds[UI.editIdx])?renderEdit():(S.current?renderRound():renderBetween());
     if(UI.restPick&&UI.editIdx==null)h+=restPickHtml();
     if(UI.manage)h+=renderManage();
-    h+=renderBoard();
+    h+=renderLiveRank()+renderBoard();
   }
   else h=renderResult()+renderBoard();
   if(UI.board)h+=renderDisplay();
