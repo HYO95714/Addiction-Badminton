@@ -989,14 +989,16 @@ function renderManage(){
 }
 function renderLiveRank(){
   if(!S.rounds.length)return '';
-  const mode=rankMode(),K=countedK(),list=ranking(),n=S.rounds.length;
-  const head=mode==='first'?`처음${K}경기`:mode==='avg'?'평균':'합계';
-  let h=`<div class="card"><h2>현재 순위 (${n}라운드 기준)</h2><div class="scroll"><table><tr><th>순위</th><th class="name">이름</th><th>${head}</th>${mode==='total'?'':'<th>경기</th>'}</tr>`;
+  const n=S.rounds.length;
+  // 참고용: 지금까지의 전체 합산 점수 순서 (최종 순위 기준과 무관)
+  const list=S.players.map(p=>({name:p,left:isLeft(p),total:total(p),games:played(p)})).sort((a,b)=>b.total-a.total);
+  list.forEach((x,i)=>{x.rank=(i>0&&x.total===list[i-1].total)?list[i-1].rank:i+1;});
+  const showGames=list.some(x=>x.games!==list[0].games);
+  let h=`<div class="card"><h2>현재 순위 (${n}라운드 기준)</h2><div class="scroll"><table><tr><th>순위</th><th class="name">이름</th><th>합계</th>${showGames?'<th>경기</th>':''}</tr>`;
   list.forEach(x=>{
-    const v=mode==='avg'?x.avg.toFixed(1):mode==='first'?fmtScore(x.score):x.total;
-    h+=`<tr><td>${x.rank}</td><td class="name">${esc(x.name)}${x.left?LEFT_BADGE:''}</td><td class="total">${v}</td>${mode==='total'?'':`<td>${x.games}</td>`}</tr>`;
+    h+=`<tr><td>${x.rank}</td><td class="name">${esc(x.name)}${x.left?LEFT_BADGE:''}</td><td class="total">${x.total}</td>${showGames?`<td>${x.games}</td>`:''}</tr>`;
   });
-  return h+`</table></div><p class="sub">${mode==='total'?'모두 같은 경기 수라 합계 순서예요.':`순위 기준: ${modeText()}${minGames()<1?' (아직 못 뛴 사람이 있어 임시로 평균 기준이에요)':''}`}. 라운드가 끝날 때마다 바뀌어요.</p></div>`;
+  return h+`</table></div><p class="sub">참고용이에요. 지금까지 쌓은 전체 점수 합계 순서이고, 최종 순위는 종료할 때 정해진 기준으로 다시 계산돼요.</p></div>`;
 }
 function renderBoard(){
   if(!S.rounds.length)return '';
