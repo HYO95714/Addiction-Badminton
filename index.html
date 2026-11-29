@@ -250,7 +250,9 @@ function start(){
   if(ex===null){msg.textContent='면제 등수 형식을 확인해 주세요 (예: 1, 3, 5 또는 2-4).';return;}
   if(ex.some(v=>v>names.length)){msg.textContent=`면제 등수가 참석 인원(${names.length}명)보다 클 수 없어요.`;return;}
   if([lo,hi].some(v=>isNaN(v)||v<0)){msg.textContent='금액을 확인해 주세요.';return;}
-  Object.assign(S,{players:names,exempt:ex,feeLow:lo,feeHigh:hi,rounds:[],current:null,left:{},id:newId(),date:Date.now(),phase:'play'});
+  const kRaw=$('kFixed').value.trim(),kf=kRaw===''?null:parseInt(kRaw,10);
+  if(kf!==null&&(isNaN(kf)||kf<1)){msg.textContent='반영 경기 수는 1 이상의 숫자로 적거나 비워 두세요.';return;}
+  Object.assign(S,{players:names,exempt:ex,kFixed:kf,feeLow:lo,feeHigh:hi,rounds:[],current:null,left:{},id:newId(),date:Date.now(),phase:'play'});
   draw();
 }
 
@@ -442,7 +444,9 @@ function saveSettings(){
   if(ex===null){msg.textContent='면제 등수 형식을 확인해 주세요 (예: 1, 3, 5 또는 2-4).';return;}
   if(ex.some(v=>v>S.players.length)){msg.textContent=`면제 등수가 전체 인원(${S.players.length}명)보다 클 수 없어요.`;return;}
   if([lo,hi].some(v=>isNaN(v)||v<0)){msg.textContent='금액을 확인해 주세요.';return;}
-  S.exempt=ex;S.feeLow=lo;S.feeHigh=hi;save();
+  const kRaw=$('kFixed2').value.trim(),kf=kRaw===''?null:parseInt(kRaw,10);
+  if(kf!==null&&(isNaN(kf)||kf<1)){msg.textContent='반영 경기 수는 1 이상의 숫자로 적거나 비워 두세요.';return;}
+  S.exempt=ex;S.kFixed=kf;S.feeLow=lo;S.feeHigh=hi;save();
   msg.className='msg ok';msg.textContent='설정을 저장했어요.';
 }
 
@@ -460,32 +464,35 @@ function reset(){
     :'처음 화면으로 돌아갈까요?';
   if(!confirm(m))return;
   UI.checked=null;UI.guests=null;
-  S={...newState(),players:S.players,exempt:S.exempt,feeLow:S.feeLow,feeHigh:S.feeHigh};
+  S={...newState(),players:S.players,exempt:S.exempt,kFixed:S.kFixed||null,feeLow:S.feeLow,feeHigh:S.feeHigh};
   UI.manage=false;UI.editIdx=null;save();render();window.scrollTo(0,0);
 }
 
 /* ---------- 순위 ---------- */
-/* 순위 방식: 경기 수가 같으면 합계, 다르면 '상위 K경기 합계'(기본) 또는 '경기당 평균' */
-function rankMode(){return uneven()?(S.rankMode==='avg'?'avg':'best'):'total';}
-function countedK(){const g=active().map(played);return g.length?Math.min(...g):0;}
+/* 순위 방식: 경기 수가 같으면 합계, 다르면 '처음 K경기 합계'(기본) 또는 '경기당 평균'
+   (옛 기록의 'best'=상위 K경기 는 표시만 지원) */
+const isK=m=>m==='first'||m==='best';
+const kLabel=(m,k)=>(m==='first'?'처음 ':'상위 ')+k+'경기';
+function minGames(){const g=active().map(played);return g.length?Math.min(...g):0;}
+function kCapActive(){return S.kFixed>0&&S.kFixed<minGames();}
+function rankMode(){return(uneven()||kCapActive())?(S.rankMode==='avg'?'avg':'first'):'total';}
+function countedK(){const m=minGames();return S.kFixed>0?Math.min(S.kFixed,m):m;}
 function scoreList(p){const out=[];S.rounds.forEach((r,i)=>{if(r.assign[p]!=null)out.push({i,v:r.scores[r.assign[p]]});});return out;}
-function bestOf(p,K){
+// 각자 '처음 K경기'(라운드 순서대로)만 반영. K경기보다 적게 뛴 사람(이탈자)은 평균×K로 환산
+function firstOf(p,K){
   const l=scoreList(p);
-  if(l.length>=K){
-    const top=l.slice().sort((a,b)=>b.v-a.v||a.i-b.i).slice(0,K);
-    return {sum:top.reduce((a,x)=>a+x.v,0),keep:new Set(top.map(x=>x.i))};
-  }
-  return {sum:l.length?l.reduce((a,x)=>a+x.v,0)/l.length*K:0,keep:null}; // 경기 수가 모자라면 평균×K로 환산
+  if(l.length>=K){const top=l.slice(0,K);return {sum:top.reduce((a,x)=>a+x.v,0),keep:new Set(top.map(x=>x.i))};}
+  return {sum:l.length?l.reduce((a,x)=>a+x.v,0)/l.length*K:0,keep:null};
 }
 const fmtScore=v=>Number.isInteger(v)?String(v):v.toFixed(1);
-function modeText(){return rankMode()==='best'?`높은 점수 ${countedK()}경기 합계`:'경기당 평균 점수';}
+function modeText(){return rankMode()==='first'?`처음 ${countedK()}경기 합계`:'경기당 평균 점수';}
 function ranking(){
   const mode=rankMode(),K=countedK();
   const list=S.players.map(p=>{
-    const b=bestOf(p,K);
+    const b=firstOf(p,K);
     const x={name:p,left:isLeft(p),total:total(p),games:played(p),avg:avg(p),best:b.sum};
-    x.drop=(mode==='best'&&b.keep)?scoreList(p).filter(e=>!b.keep.has(e.i)).map(e=>e.i):[];
-    x.score=mode==='best'?x.best:x.avg;
+    x.drop=(mode==='first'&&b.keep)?scoreList(p).filter(e=>!b.keep.has(e.i)).map(e=>e.i):[];
+    x.score=mode==='first'?x.best:x.avg;
     return x;
   }).sort((a,b)=>b.score-a.score);
   list.forEach((x,i)=>{
@@ -510,11 +517,13 @@ function snapMode(s){return s.mode||(s.uneven?'avg':'total');}
 function resultText(s){
   const d=new Date(s.date),m=snapMode(s);
   let t=`🏸 Addiction 정기 운동 결과 (${d.getMonth()+1}/${d.getDate()}, ${s.roundCount}라운드)\n`;
-  if(m==='best')t+=`(경기 수가 달라서 모두 ${s.k}경기 기준, 높은 점수 ${s.k}경기 합계로 순위를 매겼어요)\n`;
+  if(m==='first')t+=`(순위는 각자 처음 ${s.k}경기 점수 합계로 계산했어요)\n`;
+  else if(m==='best')t+=`(경기 수가 달라서 모두 ${s.k}경기 기준, 높은 점수 ${s.k}경기 합계로 순위를 매겼어요)\n`;
   else if(m==='avg')t+=`(휴식·이탈자가 있어 경기당 평균 점수로 순위를 매겼어요)\n`;
   s.rows.forEach(x=>{
     const nm=x.name+(x.left&&m!=='total'?'(이탈)':'');
-    if(m==='best')t+=`${x.rank}위 ${nm} ${fmtScore(x.score)}점 (${x.games}경기 중 상위 ${s.k}경기) · ${won(x.fee)}\n`;
+    if(m==='first')t+=`${x.rank}위 ${nm} ${fmtScore(x.score)}점 (처음 ${s.k}경기 · 전체 ${x.games}경기) · ${won(x.fee)}\n`;
+    else if(m==='best')t+=`${x.rank}위 ${nm} ${fmtScore(x.score)}점 (${x.games}경기 중 상위 ${s.k}경기) · ${won(x.fee)}\n`;
     else if(m==='avg')t+=`${x.rank}위 ${nm} 평균 ${x.avg.toFixed(1)}점 (${x.total}점/${x.games}경기) · ${won(x.fee)}\n`;
     else t+=`${x.rank}위 ${x.name} ${x.total}점 · ${won(x.fee)}\n`;
   });
@@ -563,7 +572,7 @@ function exportBackup(){
 function cleanSnap(s){
   if(!s||!Array.isArray(s.rows))return null;
   const num=v=>Number.isFinite(+v)?+v:0;
-  return {id:String(s.id||newId()),date:num(s.date)||Date.now(),roundCount:num(s.roundCount),uneven:!!s.uneven,mode:['best','avg','total'].includes(s.mode)?s.mode:undefined,k:num(s.k),
+  return {id:String(s.id||newId()),date:num(s.date)||Date.now(),roundCount:num(s.roundCount),uneven:!!s.uneven,mode:['first','best','avg','total'].includes(s.mode)?s.mode:undefined,k:num(s.k),
     exempt:Array.isArray(s.exempt)?s.exempt.map(num):[],feeLow:num(s.feeLow),feeHigh:num(s.feeHigh),sum:num(s.sum),
     rows:s.rows.map(x=>({rank:num(x.rank),name:String(x.name??''),left:!!x.left,total:num(x.total),games:num(x.games),avg:num(x.avg),score:x.score!=null?num(x.score):undefined,drop:Array.isArray(x.drop)?x.drop.map(num):[],fee:num(x.fee),
       per:Array.isArray(x.per)?x.per.map(v=>typeof v==='number'?v:String(v)):[]}))};
@@ -680,11 +689,11 @@ function boardCourt(r,k,live){
 }
 function boardRankHtml(){
   if(!S.rounds.length)return '<div class="bd-empty">아직 저장된 라운드가 없어요.</div>';
-  const list=ranking(),u=uneven(),done=S.phase==='done',medal=['🥇','🥈','🥉'];
+  const list=ranking(),u=rankMode()!=='total',done=S.phase==='done',medal=['🥇','🥈','🥉'];
   return `<div class="bd-rank">${list.map(x=>`<div class="brank-row${S.exempt.includes(x.rank)?' ex':''}">
     <span class="br-rank">${x.rank<=3?medal[x.rank-1]:x.rank}</span>
     <span class="br-name">${esc(x.name)}${x.left?'<small>이탈</small>':''}</span>
-    <span class="br-score">${!u?`${x.total}<small>점</small>`:(rankMode()==='best'?`${fmtScore(x.score)}<small>상위${countedK()}</small>`:`${x.avg.toFixed(1)}<small>평균</small>`)}</span>
+    <span class="br-score">${!u?`${x.total}<small>점</small>`:(isK(rankMode())?`${fmtScore(x.score)}<small>${rankMode()==='first'?'앞':'상위'}${countedK()}</small>`:`${x.avg.toFixed(1)}<small>평균</small>`)}</span>
     ${u?`<span class="br-sub">${x.games}경기</span>`:''}${done?`<span class="br-sub">${won(x.fee)}</span>`:''}
   </div>`).join('')}</div>`;
 }
@@ -849,6 +858,9 @@ function renderSetup(){
     <div><label>면제 등수 금액</label><input id="feeLow" type="number" inputmode="numeric" value="${S.feeLow}"></div>
     <div><label>나머지 금액</label><input id="feeHigh" type="number" inputmode="numeric" value="${S.feeHigh}"></div>
   </div>
+  <label>순위에 반영할 경기 수 K (비우면 자동 · 가장 적게 뛴 사람의 경기 수)</label>
+  <input id="kFixed" type="number" inputmode="numeric" min="1" placeholder="자동" value="${S.kFixed||''}">
+  <div class="input-hint">각자 '처음 K경기' 점수만 합산해서 순위를 매겨요. 경기 수가 달라도 공정하게 비교하는 규칙이니 모임 전에 미리 안내해 주세요. K를 일부러 낮추면 뒤쪽 라운드는 순위에 반영되지 않아 덜 열심히 하게 될 수 있어요.</div>
   <div class="msg" id="msg"></div>
   <div class="btns"><button class="primary" onclick="start()">모임 시작 · 1라운드 추첨</button></div></div>`;
 }
@@ -938,7 +950,7 @@ function renderEdit(){
 function fairHint(){
   const n=active().length;
   if(n<4)return `<div class="rest-box">⚠️ 남은 인원이 ${n}명이라 더 이상 추첨할 수 없어요. 이탈 처리를 되돌리거나 모임을 종료해 주세요.</div>`;
-  if(!uneven())return '';
+  if(!uneven())return kCapActive()?`<div class="hint">ℹ️ 이번 모임은 각자 처음 ${countedK()}경기 점수만 순위에 반영해요.</div>`:'';
   const k=roundsUntilEven();
   if(k===0)return `<div class="hint">✅ 지금은 남아 있는 사람 모두가 같은 경기 수를 뛰었어요. 여기서 끝내는 게 가장 공정해요.</div>`;
   if(k)return `<div class="hint">ℹ️ 남아 있는 사람 모두가 같은 경기 수가 되려면 <b>${S.rounds.length+k}라운드</b>에서 끝내면 돼요 (${k}라운드 더). 중간에 끝내도 ${modeText()}로 순위를 매기니까 괜찮아요.</div>`;
@@ -969,17 +981,19 @@ function renderManage(){
     <div><label>면제 등수 금액</label><input id="feeLow2" type="number" inputmode="numeric" value="${S.feeLow}"></div>
     <div><label>나머지 금액</label><input id="feeHigh2" type="number" inputmode="numeric" value="${S.feeHigh}"></div>
   </div>
+  <label>순위에 반영할 경기 수 K (비우면 자동)</label>
+  <input id="kFixed2" type="number" inputmode="numeric" min="1" placeholder="자동" value="${S.kFixed||''}">
   <div class="msg" id="setMsg"></div>
   <div class="btns"><button class="full" onclick="saveSettings()">설정 저장</button></div>
   <div class="btns"><button class="ghost danger" onclick="reset()">기록 지우고 처음부터</button></div></div>`;
 }
 function renderBoard(){
   if(!S.rounds.length)return '';
-  const u=uneven(),mode=rankMode(),K=countedK();let hasOut=false,hasDrop=false;
+  const mode=rankMode(),u=mode!=='total',K=countedK();let hasOut=false,hasDrop=false;
   const info={};ranking().forEach(x=>info[x.name]=x);
   let h=`<div class="card"><h2>개인별 점수</h2><div class="scroll"><table><tr><th class="name">이름</th>`;
   S.rounds.forEach((_,i)=>h+=`<th>${i+1}R</th>`);
-  h+=`<th>합계</th>${u?(mode==='best'?`<th>경기</th><th>상위${K}</th>`:'<th>경기</th><th>평균</th>'):''}</tr>`;
+  h+=`<th>합계</th>${u?(isK(mode)?`<th>경기</th><th>${mode==='first'?'앞':'상위'}${K}</th>`:'<th>경기</th><th>평균</th>'):''}</tr>`;
   S.players.forEach(p=>{
     const x=info[p];
     h+=`<tr><td class="name">${esc(p)}${isLeft(p)?LEFT_BADGE:''}</td>`;
@@ -988,16 +1002,16 @@ function renderBoard(){
       else if((r.rest||[]).includes(p))h+='<td class="rest">휴</td>';
       else{hasOut=true;h+='<td class="out">-</td>';}
     });
-    h+=`<td class="total">${total(p)}</td>${u?`<td>${played(p)}</td><td class="total">${mode==='best'?fmtScore(x.best):avg(p).toFixed(1)}</td>`:''}</tr>`;
+    h+=`<td class="total">${total(p)}</td>${u?`<td>${played(p)}</td><td class="total">${isK(mode)?fmtScore(x.best):avg(p).toFixed(1)}</td>`:''}</tr>`;
   });
-  return h+`</table></div>${hasOut?'<p class="sub">휴 = 휴식 · - = 이탈로 빠진 라운드</p>':''}${hasDrop?`<p class="sub">취소선 = 상위 ${K}경기 계산에서 빠진 점수</p>`:''}</div>`;
+  return h+`</table></div>${hasOut?'<p class="sub">휴 = 휴식 · - = 이탈로 빠진 라운드</p>':''}${hasDrop?`<p class="sub">취소선 = 순위에 반영되지 않는 경기 (처음 ${K}경기만 반영)</p>`:''}</div>`;
 }
 function rankTable(s){
   const m=snapMode(s),k=s.k||0;
-  const head=m==='best'?`<th>상위${k}경기</th><th>전체합계</th><th>경기</th>`:m==='avg'?'<th>평균</th><th>합계</th><th>경기</th>':'<th>합계</th>';
+  const head=isK(m)?`<th>${kLabel(m,k).replace(' ','')}</th><th>전체합계</th><th>경기</th>`:m==='avg'?'<th>평균</th><th>합계</th><th>경기</th>':'<th>합계</th>';
   let h=`<div class="scroll"><table><tr><th>순위</th><th class="name">이름</th>${head}<th>입금액</th></tr>`;
   s.rows.forEach(x=>{
-    const cells=m==='best'?`<td class="total">${fmtScore(x.score)}</td><td>${x.total}</td><td>${x.games}</td>`
+    const cells=isK(m)?`<td class="total">${fmtScore(x.score)}</td><td>${x.total}</td><td>${x.games}</td>`
       :m==='avg'?`<td class="total">${x.avg.toFixed(1)}</td><td>${x.total}</td><td>${x.games}</td>`
       :`<td class="total">${x.total}</td>`;
     h+=`<tr class="${s.exempt.includes(x.rank)?'exempt':''}"><td>${x.rank}</td><td class="name">${esc(x.name)}${x.left?LEFT_BADGE:''}</td>${cells}<td>${won(x.fee)}</td></tr>`;
@@ -1013,20 +1027,21 @@ function snapBoard(s){
     h+=`<tr><td class="name">${esc(x.name)}</td>`+x.per.map((v,i)=>{
       if(v==='휴')return '<td class="rest">휴</td>';
       if(v==='-')return '<td class="out">-</td>';
-      const dr=m==='best'&&(x.drop||[]).includes(i);if(dr)hasDrop=true;
+      const dr=isK(m)&&(x.drop||[]).includes(i);if(dr)hasDrop=true;
       return `<td${dr?' class="drop"':''}>${esc(v)}</td>`;
     }).join('')+`<td class="total">${x.total}</td></tr>`;
   });
-  return h+`</table></div>${hasDrop?`<p class="sub">취소선 = 상위 ${s.k}경기 계산에서 빠진 점수</p>`:''}`;
+  return h+`</table></div>${hasDrop?`<p class="sub">취소선 = ${m==='first'?`순위에 반영되지 않는 경기 (처음 ${s.k}경기만 반영)`:`상위 ${s.k}경기 계산에서 빠진 점수`}</p>`:''}`;
 }
 function setRankMode(m){S.rankMode=m;save();render();}
 function rankModeBar(){
-  if(!uneven())return '';
+  if(rankMode()==='total')return '';
   const m=rankMode(),K=countedK();
-  return `<div class="seg"><span class="sub">순위 기준</span><button class="${m==='best'?'on':''}" onclick="setRankMode('best')">상위 ${K}경기 합계</button><button class="${m==='avg'?'on':''}" onclick="setRankMode('avg')">경기당 평균</button></div>`;
+  return `<div class="seg"><span class="sub">순위 기준</span><button class="${m==='first'?'on':''}" onclick="setRankMode('first')">처음 ${K}경기 합계</button><button class="${m==='avg'?'on':''}" onclick="setRankMode('avg')">경기당 평균</button></div>`;
 }
 function rankNote(s){
   const m=snapMode(s);
+  if(m==='first')return `순위는 각자 처음 ${s.k}경기 점수 합계로 계산했어요. 그 뒤에 뛴 경기는 순위에 반영되지 않아요. `;
   if(m==='best')return `경기 수가 달라서 모두 ${s.k}경기 기준으로 계산했어요. 사람마다 점수가 높은 ${s.k}경기만 합산해요. `;
   if(m==='avg')return '휴식·이탈자가 있어 경기당 평균 점수로 순위를 매겼어요. ';
   return '';
