@@ -160,6 +160,39 @@ tr.exempt{background:var(--green-weak)}
 .seg button{font-size:13px;padding:7px 11px}
 .seg button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
 td.drop{color:#74635f;text-decoration:line-through}
+.mode-grid{display:grid;gap:12px}
+@media(min-width:640px){.mode-grid{grid-template-columns:1fr 1fr}}
+.mode-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;padding:18px;border:2px solid var(--line);border-radius:16px;background:#fff;color:var(--text);width:100%}
+.mode-card:active{border-color:var(--navy);background:#fff8ee}
+.mc-ic{font-size:30px;line-height:1}
+.mc-t{font-size:20px;font-weight:800;color:var(--navy)}
+.mc-t em{font-style:normal;font-size:12px;font-weight:700;background:var(--cream);color:var(--navy);padding:2px 8px;border-radius:8px;margin-left:8px;vertical-align:middle}
+.mc-d{font-size:14px;color:var(--sub);line-height:1.5;font-weight:500}
+.team-cols{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+.team-col{border:2px solid var(--line);border-radius:14px;padding:10px}
+.team-col h3{margin:0 0 8px;font-size:16px}
+.team-col.ta{border-color:#2563eb}.team-col.ta h3{color:#1d4ed8}
+.team-col.tb{border-color:#c2410c}.team-col.tb h3{color:#c2410c}
+.pchip.ta{border-color:#93b4f5}.pchip.tb{border-color:#f0b392}
+.pchip .ord{display:inline-block;min-width:20px;height:20px;line-height:20px;text-align:center;border-radius:10px;background:var(--navy);color:#fff;font-size:12px;margin-right:6px}
+.stepper{display:flex;align-items:center;gap:10px;margin:8px 0}
+.stepper b{min-width:52px;text-align:center;font-size:20px;color:var(--navy)}
+.stepper button{width:44px;padding:8px 0;font-size:20px}
+.stepper span{flex:1;font-size:14px;color:var(--sub);font-weight:600}
+.cnt-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.cnt{font-size:13px;font-weight:700;padding:4px 9px;border-radius:8px;background:#f6eee0;color:var(--text)}
+.cnt.zero{background:#fde8e1;color:#b4400a}.cnt.multi{background:#e8f5ee;color:var(--green)}
+.scorebd{display:flex;align-items:center;justify-content:center;gap:16px;font-size:44px;font-weight:800;margin:6px 0 4px}
+.scorebd .a{color:#2563eb}.scorebd .b{color:#c2410c}.scorebd i{font-style:normal;color:var(--sub);font-size:30px}
+.scorebd small{display:block;font-size:13px;font-weight:700;text-align:center}
+.match{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;margin:6px 0 4px}
+.match .side{padding:10px;border-radius:12px;font-weight:700;text-align:center;line-height:1.4}
+.match .side.a{background:#eaf1ff;color:#1d4ed8}.match .side.b{background:#fdeee6;color:#c2410c}
+.match .side.won{box-shadow:0 0 0 3px currentColor inset}
+.rbtns{display:flex;gap:8px;margin:6px 0 12px}
+.rbtn{flex:1;padding:12px}
+.rbtn.a.on{background:#2563eb;color:#fff;border-color:#2563eb}.rbtn.b.on{background:#c2410c;color:#fff;border-color:#c2410c}
+.winner-banner{text-align:center;font-size:24px;font-weight:800;color:var(--navy);margin:4px 0 8px}
 </style>
 </head>
 <body>
@@ -697,7 +730,7 @@ function exportCSV(s){
   download(`Addiction_${fileDate(s.date)}.csv`,'\uFEFF'+rows.map(r=>r.map(cell).join(',')).join('\r\n'),'text/csv;charset=utf-8');
 }
 function exportBackup(){
-  const data={app:'badminton-scoreboard',version:1,exportedAt:Date.now(),history:loadHistory(),members:loadMembers()};
+  const data={app:'badminton-scoreboard',version:1,exportedAt:Date.now(),history:loadHistory(),members:loadMembers(),teamHistory:loadTeamHist()};
   download(`Addiction_기록백업_${fileDate(Date.now())}.json`,JSON.stringify(data,null,2),'application/json');
 }
 function cleanSnap(s){
@@ -723,6 +756,7 @@ function importBackup(input){
       });
       h.sort((a,b)=>b.date-a.date);saveHistory(h);
       if(!Array.isArray(data)&&Array.isArray(data.members))mergeMembers(data.members);
+      if(!Array.isArray(data)&&Array.isArray(data.teamHistory))mergeTeamHist(data.teamHistory);
       render();
       const m=$('msg');m.className='msg ok';m.textContent=`불러왔어요: 새 기록 ${added}개, 갱신 ${updated}개`;
     }catch(e){
@@ -941,6 +975,7 @@ function renderMemberBox(mem){
 
 /* ---------- 화면 ---------- */
 function previewInfo(){
+  if(UI.mode==='team'){teamPreview();return;}
   const el=$('info');if(!el)return;
   captureDraft();const names=currentNames(),counts={};
   names.forEach(p=>counts[p]=(counts[p]||0)+1);
@@ -1221,6 +1256,11 @@ function renderHistory(){
   <div class="msg" id="msg"></div></div>`;
 }
 function render(){
+  if(UI.mode===undefined)initMode();
+  if(UI.view!=='history'){
+    if(UI.mode==='pick'){$('app').innerHTML=renderModePick();$('topActions').innerHTML='<button class="ghost small" onclick="openHistory()">📁 개인전 기록</button>';return;}
+    if(UI.mode==='team'){renderTeam();return;}
+  }
   if(!S.current)UI.swapSel=null;
   if(S.phase!=='play')UI.restPick=false;
   if(S.phase==='play'&&!S.current&&!S.rounds.length)S.phase='setup';
@@ -1238,10 +1278,360 @@ function render(){
   if(UI.board)h+=renderDisplay();
   $('app').innerHTML=h;
   $('topActions').innerHTML=(S.phase!=='setup'&&UI.view!=='history'?'<button class="small navy" onclick="openBoard()">📺 전광판</button>':'')
-    +'<button class="ghost small" onclick="openHistory()">📁 지난 기록</button>';
+    +'<button class="ghost small" onclick="goPick()">🏠 모드</button><button class="ghost small" onclick="openHistory()">📁 지난 기록</button>';
   if(UI.view!=='history'&&S.phase==='setup')previewInfo();
   if(UI.board)fitCourts();
 }
+/* ---------- 블라인드 팀전 모드 ---------- */
+const TKEY='addiction-team-v1',THKEY='addiction-team-history-v1',MODEKEY='addiction-mode-v1';
+const TCOL={A:'#2563eb',B:'#c2410c'};
+function newTeam(){return {phase:'setup',A:[],B:[],R:4,P:2,pAuto:true,turn:'A',sel:null,lineups:{A:[],B:[]},results:[],revealed:0,id:null,date:null,saved:false};}
+function loadT(){try{const t=JSON.parse(localStorage.getItem(TKEY)||'null');return t&&t.phase&&Array.isArray(t.A)?t:null;}catch(e){return null;}}
+function saveT(){try{localStorage.setItem(TKEY,JSON.stringify(T));}catch(e){}}
+let T=loadT()||newTeam();
+function loadTeamHist(){try{const h=JSON.parse(localStorage.getItem(THKEY)||'[]');return Array.isArray(h)?h:[];}catch(e){return [];}}
+function saveTeamHist(h){try{localStorage.setItem(THKEY,JSON.stringify(h));}catch(e){}}
+function mergeTeamHist(list){
+  const h=loadTeamHist();
+  list.forEach(r=>{if(r&&r.id&&r.teams&&r.lineups&&r.results&&!h.some(x=>x.id===r.id))h.push(r);});
+  h.sort((a,b)=>b.date-a.date);saveTeamHist(h);
+}
+const teamInProgress=()=>T.phase!=='setup'||T.A.length+T.B.length>0;
+function initMode(){
+  let last=null;try{last=localStorage.getItem(MODEKEY);}catch(e){}
+  if(last==='team'&&teamInProgress())UI.mode='team';
+  else if(S.phase!=='setup')UI.mode='solo';
+  else if(teamInProgress())UI.mode='team';
+  else UI.mode='pick';
+}
+function closeBoardIfOpen(){if(UI.board){UI.board=false;document.body.style.overflow='';keepAwake(false);}}
+function setMode(m){closeBoardIfOpen();UI.mode=m;UI.view='main';UI.teamView=null;try{localStorage.setItem(MODEKEY,m);}catch(e){}render();window.scrollTo(0,0);}
+function goPick(){closeBoardIfOpen();UI.mode='pick';UI.view='main';UI.teamView=null;render();window.scrollTo(0,0);}
+const keepScroll=()=>{const y=window.scrollY;render();window.scrollTo(0,y);};
+const sortedTeam=t=>T[t].slice().sort((a,b)=>a.localeCompare(b,'ko'));
+const tmsg=(t,ok)=>{const m=$('tmsg')||$('msg');if(m){m.className=ok?'msg ok':'msg';m.textContent=t;}};
+
+function renderModePick(){
+  const solo=S.phase!=='setup',team=teamInProgress();
+  const card=(ic,t,d,tag,fn)=>`<button class="mode-card" onclick="${fn}"><span class="mc-ic">${ic}</span><span class="mc-t">${t}${tag?`<em>${tag}</em>`:''}</span><span class="mc-d">${d}</span></button>`;
+  return `<div class="card"><h2>게임 방식을 골라 주세요</h2><div class="mode-grid">`
+    +card('🏸','개인전','랜덤으로 2명씩 팀을 짜고, 라운드마다 팀 점수를 입력해서 개인 순위를 매겨요.',solo?'진행 중':'',"setMode('solo')")
+    +card('🕵️','블라인드 팀전','A·B팀으로 나눠 라운드별 출전 선수를 상대 몰래 정하고, 한 라운드씩 공개하며 승패를 겨뤄요.',team?'진행 중':'',"setMode('team')")
+    +`</div></div>`;
+}
+
+/* --- 팀전 화면 분기 --- */
+function renderTeam(){
+  let h;
+  if(UI.teamView==='history')h=renderTeamHistory();
+  else if(T.phase==='setup')h=renderTeamSetup();
+  else if(T.phase==='draft')h=renderTeamDraft();
+  else if(T.phase==='handoff')h=renderTeamHandoff();
+  else if(T.phase==='ready')h=renderTeamReady();
+  else if(T.phase==='play')h=renderTeamPlay();
+  else h=renderTeamDone();
+  $('app').innerHTML=h;
+  $('topActions').innerHTML='<button class="ghost small" onclick="goPick()">🏠 모드</button><button class="ghost small" onclick="openTeamHistory()">📁 팀전 기록</button>';
+  if(T.phase==='setup'&&!UI.teamView&&!T.A.length&&!T.B.length)previewInfo();
+}
+
+/* --- 1단계: 참석자 → 팀 나누기 --- */
+function teamPreview(){
+  const el=$('info');if(!el)return;
+  captureDraft();const names=currentNames(),counts={};
+  names.forEach(p=>counts[p]=(counts[p]||0)+1);
+  const dup=Object.keys(counts).filter(p=>counts[p]>1),n=Object.keys(counts).length;
+  const c=$('attendeeCount');if(c)c.textContent=`${names.length}명 입력`;
+  el.style.color=dup.length?'var(--warn)':'';
+  el.textContent=dup.length?`중복 이름 ${dup.length}개: ${dup.join(', ')} · 이름을 구분해 주세요.`
+    :n>=4?`${n}명 → A팀 ${Math.floor(n/2)}명 · B팀 ${Math.ceil(n/2)}명 안팎으로 나뉘어요.`:(n?`최소 4명이 필요해요. 현재 ${n}명이에요.`:'');
+}
+function autoP(){
+  const mx=Math.max(T.A.length,T.B.length,2),mn=Math.min(T.A.length,T.B.length);
+  const p=2*Math.ceil(Math.ceil(mx/T.R)/2),cap=mn-(mn%2);
+  return Math.max(2,Math.min(p,cap||2));
+}
+function teamSplit(again){
+  let names;
+  if(again)names=[...T.A,...T.B];
+  else{
+    names=currentNames();
+    if(names.length<4){tmsg(`최소 4명이 필요해요 (지금 ${names.length}명).`);return;}
+    if(new Set(names).size!==names.length){tmsg('같은 이름이 있어요. 구분되게 바꿔 주세요 (예: 김철수A).');return;}
+  }
+  for(let i=names.length-1;i>0;i--){const j=randInt(i+1);[names[i],names[j]]=[names[j],names[i]];}
+  const half=names.length%2?(randInt(2)?Math.ceil(names.length/2):Math.floor(names.length/2)):names.length/2;
+  T.A=names.slice(0,half);T.B=names.slice(half);T.R=T.R||4;T.pAuto=true;T.P=autoP();
+  saveT();render();
+}
+function teamBackToAttendees(){
+  if(!confirm('팀 나누기를 취소하고 참석자 선택으로 돌아갈까요?'))return;
+  T.A=[];T.B=[];saveT();render();
+}
+function teamMove(t,i){
+  const from=T[t],to=T[t==='A'?'B':'A'];
+  if(from.length<=2){tmsg('팀에는 최소 2명이 있어야 해요.');return;}
+  const [n]=from.splice(i,1);to.push(n);
+  if(T.pAuto)T.P=autoP();
+  saveT();keepScroll();
+}
+function teamAdj(k,d){
+  if(k==='R'){T.R=Math.max(1,Math.min(10,T.R+d));if(T.pAuto)T.P=autoP();}
+  else{T.P=Math.max(2,Math.min(10,T.P+2*d));T.pAuto=false;}
+  saveT();keepScroll();
+}
+function slotsInfo(){
+  const slots=T.R*T.P,f=(n,t)=>n<slots?`${t}팀 ${n}명 → 자리 ${slots}개 · ${slots-n}자리는 같은 선수가 한 번 더 나와요`
+    :n===slots?`${t}팀 ${n}명 → 모두 정확히 한 번씩 나와요`:`${t}팀 ${n}명 → 자리 ${slots}개 · ${n-slots}명은 못 나와요`;
+  return f(T.A.length,'A')+'<br>'+f(T.B.length,'B');
+}
+function renderTeamSetup(){
+  const split=T.A.length+T.B.length>0;
+  if(!split){
+    const mem=loadMembers(),guests=UI.guests!=null?UI.guests:'';
+    return `<div class="card"><div class="attendee-head"><h2>🕵️ 블라인드 팀전 · 참석자</h2><span class="count-pill" id="attendeeCount">0명 입력</span></div>
+    <div class="sec-title">정회원 출석부 (온 사람을 체크하세요)</div>${renderMemberBox(mem)}
+    <label>게스트 (이름을 쉼표 또는 줄바꿈으로 구분)</label>
+    <textarea id="names" rows="2" oninput="previewInfo()" placeholder="예) 홍길동, 김게스트">${esc(guests)}</textarea>
+    <div class="input-hint" id="info"></div>
+    <div class="msg" id="tmsg"></div>
+    <div class="btns"><button class="primary" onclick="teamSplit()">랜덤으로 A·B팀 나누기</button></div></div>`;
+  }
+  const col=t=>sortedTeam(t).map(n=>`<button type="button" class="pchip t${t.toLowerCase()}" onclick="teamMove('${t}',${T[t].indexOf(n)})">${esc(n)}</button>`).join('');
+  return `<div class="card"><h2>🕵️ 팀 구성 확인</h2>
+  <div class="team-cols"><div class="team-col ta"><h3>A팀 · ${T.A.length}명</h3>${col('A')}</div><div class="team-col tb"><h3>B팀 · ${T.B.length}명</h3>${col('B')}</div></div>
+  <p class="sub">이름을 누르면 반대 팀으로 이동해요. 인원이 달라도 괜찮아요.</p>
+  <div class="btns"><button class="ghost" onclick="teamSplit(true)">🔀 다시 섞기</button><button class="ghost" onclick="teamBackToAttendees()">← 참석자 다시 고르기</button></div>
+  <div class="sec-title" style="margin-top:16px">경기 구성</div>
+  <div class="stepper"><button onclick="teamAdj('R',-1)">−</button><b>${T.R}</b><button onclick="teamAdj('R',1)">＋</button><span>라운드 수</span></div>
+  <div class="stepper"><button onclick="teamAdj('P',-1)">−</button><b>${T.P}명</b><button onclick="teamAdj('P',1)">＋</button><span>라운드당 팀별 출전 (${T.P/2}경기)</span></div>
+  <div class="input-hint">${slotsInfo()}<br>선수 한 명이 여러 번 나가도 제한이 없어요. 어떤 선수를 중복 출전시킬지는 각 팀이 정해요.</div>
+  <div class="msg" id="tmsg"></div>
+  <div class="btns"><button class="primary" onclick="teamStartDraft()">출전 선수 정하기 시작 (A팀부터)</button></div></div>`;
+}
+
+/* --- 2단계: 팀별 블라인드 입력 --- */
+function teamStartDraft(){
+  const mn=Math.min(T.A.length,T.B.length);
+  if(mn<2){tmsg('두 팀 모두 최소 2명이 필요해요.');return;}
+  if(T.P>mn){tmsg(`라운드당 ${T.P}명은 인원이 적은 팀(${mn}명)보다 많아요. 출전 인원을 줄여 주세요.`);return;}
+  T.phase='draft';T.turn='A';T.sel=Array.from({length:T.R},()=>[]);T.lineups={A:[],B:[]};saveT();render();window.scrollTo(0,0);
+}
+function renderTeamDraft(){
+  const t=T.turn,list=sortedTeam(t),cnt={};
+  list.forEach(n=>cnt[n]=0);T.sel.forEach(a=>a.forEach(n=>cnt[n]++));
+  let h=`<div class="card"><h2><span class="tag" style="background:${TCOL[t]}">${t}팀</span> 출전 선수 정하기</h2>
+  <div class="rest-box">🙈 <b>상대 팀은 화면을 보지 마세요.</b> 라운드마다 ${T.P}명을 눌러 고르세요. 먼저 누른 2명이 1경기 짝이에요 (숫자 = 누른 순서).</div>`;
+  T.sel.forEach((arr,r)=>{
+    const done=arr.length===T.P;
+    h+=`<div class="court"><div class="court-title">${r+1}라운드 <span class="sub" style="color:${done?'var(--green)':'var(--sub)'}">${arr.length}/${T.P}${done?' ✓':''}</span></div>
+    ${list.map((n,i)=>{const k=arr.indexOf(n);return `<button type="button" class="pchip t${t.toLowerCase()}${k>=0?' sel':''}" onclick="teamPick(${r},${i})">${k>=0?`<b class="ord">${k+1}</b>`:''}${esc(n)}</button>`;}).join('')}
+    ${arr.length>=2?`<div class="sub" style="margin-top:6px">${Array.from({length:Math.floor(arr.length/2)},(_,m)=>`${m+1}경기: ${esc(arr[m*2])}·${esc(arr[m*2+1])}`).join(' / ')}${arr.length%2?` / ${esc(arr[arr.length-1])}`:''}</div>`:''}</div>`;
+  });
+  h+=`<div class="sec-title">출전 횟수 (한 번도 안 나가는 선수는 빨강)</div><div class="cnt-row">${list.map(n=>`<span class="cnt ${cnt[n]===0?'zero':cnt[n]>1?'multi':''}">${esc(n)} ${cnt[n]}회</span>`).join('')}</div>
+  <div class="msg" id="tmsg"></div>
+  <div class="btns"><button class="primary" onclick="teamSubmit()">${t}팀 제출하고 화면 가리기</button></div></div>`;
+  return h;
+}
+function teamPick(r,i){
+  const name=sortedTeam(T.turn)[i],arr=T.sel[r],k=arr.indexOf(name);
+  if(k>=0)arr.splice(k,1);
+  else if(arr.length<T.P)arr.push(name);
+  else{tmsg(`${r+1}라운드는 이미 ${T.P}명을 골랐어요. 바꾸려면 먼저 고른 이름을 눌러 해제하세요.`);return;}
+  saveT();keepScroll();
+}
+function teamSubmit(){
+  const t=T.turn;
+  for(let r=0;r<T.R;r++)if(T.sel[r].length!==T.P){tmsg(`${r+1}라운드는 ${T.P}명을 골라야 해요 (지금 ${T.sel[r].length}명).`);return;}
+  const used=new Set(T.sel.flat()),never=T[t].filter(n=>!used.has(n));
+  if(never.length&&!confirm(`${never.join(', ')}은(는) 한 번도 출전하지 않아요.\n그대로 제출할까요?`))return;
+  if(!confirm(`${t}팀 출전 명단을 제출할까요?\n제출하면 공개 전까지 화면에 표시되지 않아요.`))return;
+  T.lineups[t]=T.sel.map(a=>a.slice());T.sel=null;
+  T.phase=t==='A'?'handoff':'ready';
+  if(t==='A')T.turn='B';
+  saveT();render();window.scrollTo(0,0);
+}
+function renderTeamHandoff(){
+  return `<div class="card" style="text-align:center"><div style="font-size:48px">🙈</div><h2>A팀 제출 완료!</h2>
+  <p class="sub" style="font-size:15px">A팀의 명단은 화면에 표시되지 않아요.<br><b>태블릿을 B팀에게 넘겨 주세요.</b></p>
+  <div class="btns"><button class="primary" onclick="teamBStart()">B팀 입력 시작</button></div></div>`;
+}
+function teamBStart(){T.phase='draft';T.turn='B';T.sel=Array.from({length:T.R},()=>[]);saveT();render();window.scrollTo(0,0);}
+function renderTeamReady(){
+  return `<div class="card" style="text-align:center"><div style="font-size:48px">🎉</div><h2>양 팀 제출 완료!</h2>
+  <p class="sub" style="font-size:15px">이제 1라운드부터 한 라운드씩 공개하며 경기해요.<br>공개하기 전에 양 팀이 모였는지 확인하세요.</p>
+  <div class="btns"><button class="primary" onclick="teamReveal()">1라운드 공개 · 경기 시작</button></div></div>`;
+}
+
+/* --- 3단계: 공개 · 승패 기록 --- */
+function teamReveal(){
+  T.phase='play';T.results=Array.from({length:T.R},()=>Array(T.P/2).fill(null));T.revealed=1;T.id=newId();T.date=Date.now();T.saved=false;
+  saveT();render();window.scrollTo(0,0);
+}
+function teamTally(t){
+  let a=0,b=0,ra=0,rb=0;
+  t.results.forEach(rr=>{let x=0,y=0;rr.forEach(v=>{if(v==='A'){a++;x++;}else if(v==='B'){b++;y++;}});if(x>y)ra++;else if(y>x)rb++;});
+  return {a,b,ra,rb};
+}
+const teamWinner=tl=>tl.a>tl.b?'A':tl.b>tl.a?'B':'draw';
+function teamResult(r,m,v){T.results[r][m]=T.results[r][m]===v?null:v;saveT();keepScroll();}
+function matchHtml(rec,r,editable){
+  const la=rec.lineups.A[r],lb=rec.lineups.B[r];let h='';
+  for(let m=0;m<la.length/2;m++){
+    const v=rec.results[r][m];
+    h+=`<div class="match"><div class="side a${v==='A'?' won':''}">${la.slice(m*2,m*2+2).map(esc).join(' · ')}</div><span class="sub">vs</span><div class="side b${v==='B'?' won':''}">${lb.slice(m*2,m*2+2).map(esc).join(' · ')}</div></div>`;
+    if(editable)h+=`<div class="rbtns"><button class="rbtn a${v==='A'?' on':''}" onclick="teamResult(${r},${m},'A')">A팀 승</button><button class="rbtn b${v==='B'?' on':''}" onclick="teamResult(${r},${m},'B')">B팀 승</button></div>`;
+  }
+  return h;
+}
+function scoreboardHtml(rec){
+  const tl=teamTally(rec);
+  return `<div class="scorebd"><span class="a">A ${tl.a}</span><i>:</i><span class="b">${tl.b} B</span></div>${rec.P>2?`<div class="sub" style="text-align:center">라운드 기준 A ${tl.ra} : ${tl.rb} B</div>`:''}`;
+}
+function renderTeamPlay(){
+  const rec=teamRecord(T),r=T.revealed-1,decided=T.results[r].every(v=>v);
+  let h=`<div class="card"><h2>🕵️ 블라인드 팀전</h2>${scoreboardHtml(rec)}</div>
+  <div class="card"><h2>${T.revealed}라운드 공개!</h2>${matchHtml(rec,r,true)}
+  <div class="msg" id="tmsg"></div>
+  <div class="btns"><button class="primary" onclick="teamNext()">${T.revealed<T.R?`${T.revealed+1}라운드 공개`:'최종 결과 보기'}</button></div></div>`;
+  if(T.revealed>1){
+    h+=`<div class="card"><h2>지난 라운드</h2>`;
+    for(let k=T.revealed-2;k>=0;k--)h+=`<div class="court"><div class="court-title">${k+1}라운드</div>${matchHtml(rec,k,true)}</div>`;
+    h+='</div>';
+  }
+  return h;
+}
+function teamNext(){
+  if(T.results[T.revealed-1].some(v=>!v)){tmsg('이번 라운드 경기 결과를 먼저 골라 주세요.');return;}
+  if(T.revealed<T.R){T.revealed++;saveT();render();window.scrollTo(0,0);}
+  else teamFinish();
+}
+function teamRecord(t){return {id:t.id,date:t.date,type:'team',teams:{A:t.A.slice(),B:t.B.slice()},R:t.R,P:t.P,lineups:t.lineups,results:t.results};}
+function teamFinish(){
+  T.phase='done';
+  if(!T.saved){const h=loadTeamHist(),rec=teamRecord(T),i=h.findIndex(x=>x.id===rec.id);if(i>=0)h[i]=rec;else h.unshift(rec);saveTeamHist(h);T.saved=true;}
+  saveT();render();window.scrollTo(0,0);
+}
+
+/* --- 결과 · 기록 --- */
+function teamResultHtml(rec){
+  const tl=teamTally(rec),w=teamWinner(tl);
+  let h=`<div class="winner-banner">${w==='draw'?'🤝 무승부':`🏆 ${w}팀 승리!`}</div>${scoreboardHtml(rec)}
+  <div class="team-cols"><div class="team-col ta"><h3>A팀 · ${rec.teams.A.length}명</h3><div class="sub">${rec.teams.A.map(esc).join(', ')}</div></div><div class="team-col tb"><h3>B팀 · ${rec.teams.B.length}명</h3><div class="sub">${rec.teams.B.map(esc).join(', ')}</div></div></div>`;
+  for(let r=0;r<rec.R;r++)h+=`<div class="court"><div class="court-title">${r+1}라운드</div>${matchHtml(rec,r,false)}</div>`;
+  return h;
+}
+function teamActions(expr){
+  return `<div class="btns"><button class="primary" onclick="shareTeamImage(${expr})">🖼 결과 이미지 공유</button></div>
+  <div class="btns"><button class="ghost" onclick="copyText(teamText(${expr}),'msg')">결과 텍스트 복사</button><button class="ghost" onclick="shareTeamImage(${expr},true)">이미지로 저장</button></div>
+  <div class="msg" id="msg"></div>`;
+}
+function renderTeamDone(){
+  const rec=teamRecord(T);
+  return `<div class="card"><h2>🕵️ 블라인드 팀전 결과</h2>${teamResultHtml(rec)}${teamActions('teamRecord(T)')}
+  <div class="btns"><button class="ghost" onclick="teamNew()">새 팀전 시작</button><button class="ghost" onclick="goPick()">🏠 모드 선택</button></div></div>`;
+}
+function teamNew(){
+  if(T.phase!=='done'&&!confirm('진행 중인 팀전 기록이 사라져요. 새로 시작할까요?'))return;
+  T=newTeam();saveT();UI.guests=null;UI.checked=null;render();window.scrollTo(0,0);
+}
+function openTeamHistory(){UI.teamView='history';UI.teamHistIdx=null;render();window.scrollTo(0,0);}
+function closeTeamHistory(){UI.teamView=null;UI.teamHistIdx=null;render();window.scrollTo(0,0);}
+function openTeamHist(i){UI.teamHistIdx=i;render();window.scrollTo(0,0);}
+function deleteTeamHist(i){
+  const h=loadTeamHist(),r=h[i];
+  if(!r||!confirm(`${fmtDate(r.date)} 팀전 기록을 삭제할까요?`))return;
+  h.splice(i,1);saveTeamHist(h);UI.teamHistIdx=null;render();
+}
+function renderTeamHistory(){
+  const h=loadTeamHist(),i=UI.teamHistIdx,r=i!=null?h[i]:null;
+  if(r)return `<div class="card"><div class="attendee-head"><h2>${fmtDate(r.date)} · 팀전</h2><button class="ghost small" onclick="openTeamHistory()">← 목록</button></div>
+    ${teamResultHtml(r)}${teamActions(`loadTeamHist()[${i}]`)}<div class="btns"><button class="ghost danger" onclick="deleteTeamHist(${i})">이 기록 삭제</button></div></div>`;
+  let html=`<div class="card"><div class="attendee-head"><h2>팀전 기록</h2><button class="ghost small" onclick="closeTeamHistory()">← 돌아가기</button></div>`;
+  html+=h.length?h.map((x,k)=>{const tl=teamTally(x),w=teamWinner(tl);
+    return `<button class="hist-item" onclick="openTeamHist(${k})"><span><b>${fmtDate(x.date)}</b> · A ${x.teams.A.length}명 vs B ${x.teams.B.length}명</span><span class="sub">${w==='draw'?'무승부':`${w}팀 승`} ${tl.a} : ${tl.b}</span></button>`;}).join('')
+    :'<p class="sub">아직 저장된 팀전 기록이 없어요. 팀전을 끝내면 자동으로 저장돼요.</p>';
+  return html+'</div>';
+}
+function teamText(rec){
+  const tl=teamTally(rec),w=teamWinner(tl),d=new Date(rec.date);
+  let t=`🕵️ Addiction 블라인드 팀전 결과 (${d.getMonth()+1}/${d.getDate()})\n`;
+  t+=w==='draw'?`🤝 무승부  A팀 ${tl.a} : ${tl.b} B팀\n`:`🏆 ${w}팀 승리!  A팀 ${tl.a} : ${tl.b} B팀\n`;
+  t+=`\nA팀(${rec.teams.A.length}명): ${rec.teams.A.join(', ')}\nB팀(${rec.teams.B.length}명): ${rec.teams.B.join(', ')}\n`;
+  rec.lineups.A.forEach((la,r)=>{
+    t+=`\n${r+1}라운드\n`;const lb=rec.lineups.B[r];
+    for(let m=0;m<la.length/2;m++){const v=rec.results[r][m];t+=` ${m+1}경기  ${la.slice(m*2,m*2+2).join('·')} vs ${lb.slice(m*2,m*2+2).join('·')}  →  ${v?v+'팀 승':'-'}\n`;}
+  });
+  return t.trim();
+}
+
+/* --- 결과 이미지 --- */
+function wrapLines(c,text,maxW){
+  const out=[];let line='';
+  text.split(' · ').forEach(w=>{const t=line?line+' · '+w:w;if(c.measureText(t).width>maxW&&line){out.push(line);line=w;}else line=t;});
+  if(line)out.push(line);return out;
+}
+function teamCanvas(rec){
+  const W=1080,P0=40,tl=teamTally(rec),win=teamWinner(tl);
+  const rows=[];
+  rec.lineups.A.forEach((la,r)=>{const lb=rec.lineups.B[r];for(let m=0;m<la.length/2;m++)rows.push({r,m,a:la.slice(m*2,m*2+2),b:lb.slice(m*2,m*2+2),v:rec.results[r][m]});});
+  const mc=document.createElement('canvas').getContext('2d');mc.font=`600 26px ${IMG_FONT}`;
+  const colW=(W-2*P0)/2-50,la=wrapLines(mc,rec.teams.A.join(' · '),colW),lb=wrapLines(mc,rec.teams.B.join(' · '),colW);
+  const rosterH=84+Math.max(la.length,lb.length)*40+16,rowH=76,headH=58,top1=204,scoreH=210,top2=top1+scoreH+22,top3=top2+rosterH+22,H=top3+headH+rowH*rows.length+120;
+  const {cv,c}=imgCanvas(W,H);
+  const g=c.createLinearGradient(0,0,W,0);g.addColorStop(0,'#771133');g.addColorStop(1,'#9a2549');c.fillStyle=g;c.fillRect(0,0,W,176);
+  c.fillStyle='#f8e8cf';c.textBaseline='alphabetic';c.textAlign='left';
+  c.font=`800 54px ${IMG_FONT}`;c.fillText('Addiction 블라인드 팀전',48,84);
+  const d=new Date(rec.date),wd='일월화수목금토'[d.getDay()];
+  c.font=`600 28px ${IMG_FONT}`;c.fillText(`${d.getFullYear()}.${d.getMonth()+1}.${d.getDate()} (${wd}) · A팀 ${rec.teams.A.length}명 vs B팀 ${rec.teams.B.length}명 · ${rec.R}라운드`,48,128);
+  const card=(y,h)=>{c.save();rrect(c,P0,y,W-2*P0,h,20);c.fillStyle='#fffdf9';c.shadowColor='rgba(119,17,51,.14)';c.shadowBlur=18;c.fill();c.restore();};
+  card(top1,scoreH);
+  c.textAlign='center';c.textBaseline='middle';
+  c.font=`800 40px ${IMG_FONT}`;c.fillStyle=TCOL.A;c.fillText('A팀',P0+170,top1+64);c.fillStyle=TCOL.B;c.fillText('B팀',W-P0-170,top1+64);
+  c.fillStyle='#771133';c.font=`800 110px ${IMG_FONT}`;c.fillText(`${tl.a} : ${tl.b}`,W/2,top1+82);
+  c.font=`800 38px ${IMG_FONT}`;c.fillStyle=win==='A'?TCOL.A:win==='B'?TCOL.B:'#6f5d62';
+  c.fillText(win==='draw'?'무승부':`${win}팀 승리`,W/2,top1+170);
+  card(top2,rosterH);
+  [['A',la,P0+28],['B',lb,W/2+22]].forEach(([t,lines,x])=>{
+    c.textAlign='left';c.fillStyle=TCOL[t];c.font=`800 30px ${IMG_FONT}`;c.fillText(`${t}팀 · ${rec.teams[t].length}명`,x,top2+44);
+    c.fillStyle='#2b1519';c.font=`600 26px ${IMG_FONT}`;lines.forEach((ln,i)=>c.fillText(ln,x,top2+92+i*40));
+  });
+  const cols=[{t:'경기',w:120},{t:'A팀',w:380},{t:'B팀',w:380},{t:'결과',w:120}];
+  c.save();rrect(c,P0,top3,W-2*P0,headH+rowH*rows.length,20);c.fillStyle='#fffdf9';c.shadowColor='rgba(119,17,51,.14)';c.shadowBlur=18;c.fill();c.restore();
+  c.save();rrect(c,P0,top3,W-2*P0,headH+rowH*rows.length,20);c.clip();
+  c.fillStyle='#f3e7d3';c.fillRect(P0,top3,W-2*P0,headH);
+  c.fillStyle='#6f5d62';c.font=`700 24px ${IMG_FONT}`;c.textAlign='center';
+  let x=P0;cols.forEach(col=>{c.fillText(col.t,x+col.w/2,top3+headH/2);x+=col.w;});
+  rows.forEach((r,i)=>{
+    const y=top3+headH+i*rowH,cy=y+rowH/2;
+    c.fillStyle=i%2?'#fbf5ea':'#fffdf9';c.fillRect(P0,y,W-2*P0,rowH);
+    c.fillStyle='#eadfcc';c.fillRect(P0,y+rowH-1,W-2*P0,1);
+    if(r.v==='A'){c.fillStyle='#eaf1ff';c.fillRect(P0+120,y,380,rowH-1);}
+    if(r.v==='B'){c.fillStyle='#fdeee6';c.fillRect(P0+500,y,380,rowH-1);}
+    c.textAlign='center';c.fillStyle='#3d2a2f';c.font=`700 26px ${IMG_FONT}`;c.fillText(`${r.r+1}R-${r.m+1}`,P0+60,cy+1);
+    c.font=`${r.v==='A'?800:600} 30px ${IMG_FONT}`;c.fillStyle=r.v==='A'?TCOL.A:'#2b1519';c.fillText(r.a.join(' · '),P0+120+190,cy+1);
+    c.font=`${r.v==='B'?800:600} 30px ${IMG_FONT}`;c.fillStyle=r.v==='B'?TCOL.B:'#2b1519';c.fillText(r.b.join(' · '),P0+500+190,cy+1);
+    c.font=`800 28px ${IMG_FONT}`;c.fillStyle=r.v==='A'?TCOL.A:r.v==='B'?TCOL.B:'#8a7a76';c.fillText(r.v?`${r.v}팀 승`:'-',P0+880+60,cy+1);
+  });
+  c.restore();
+  c.textAlign='right';c.textBaseline='alphabetic';c.fillStyle='#771133';c.globalAlpha=.55;c.font=`800 22px ${IMG_FONT}`;c.fillText('ADDICTION CREW',W-P0-8,H-24);c.globalAlpha=1;
+  return cv;
+}
+async function shareTeamImage(rec,saveOnly){
+  try{
+    try{await document.fonts.ready;}catch(e){}
+    const blob=await new Promise(res=>teamCanvas(rec).toBlob(b=>res(b),'image/png'));
+    if(!blob){imgNote('이미지를 만들지 못했어요.');return;}
+    const name=`Addiction_${fileDate(rec.date)}_팀전.png`,file=new File([blob],name,{type:'image/png'});
+    if(!saveOnly&&navigator.canShare&&navigator.canShare({files:[file]})){
+      try{await navigator.share({files:[file],title:'Addiction 블라인드 팀전 결과'});return;}
+      catch(e){if(e&&e.name==='AbortError')return;}
+    }
+    download(name,blob,'image/png');
+    imgNote(saveOnly?'이미지를 저장했어요.':'이 기기에서는 공유 창이 열리지 않아 이미지를 저장했어요. 갤러리나 다운로드 폴더에서 단톡방에 올려 주세요.',true);
+  }catch(e){imgNote('이미지를 만들지 못했어요.');}
+}
+
 render();
 
 /* ---------- 앱 설치 (오프라인 지원) ---------- */
