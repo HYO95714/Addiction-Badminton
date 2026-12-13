@@ -160,8 +160,7 @@ tr.exempt{background:var(--green-weak)}
 .seg button{font-size:13px;padding:7px 11px}
 .seg button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
 td.drop{color:#74635f;text-decoration:line-through}
-.mode-grid{display:grid;gap:12px}
-@media(min-width:640px){.mode-grid{grid-template-columns:1fr 1fr}}
+.mode-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
 .mode-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;padding:18px;border:2px solid var(--line);border-radius:16px;background:#fff;color:var(--text);width:100%}
 .mode-card:active{border-color:var(--navy);background:#fff8ee}
 .mc-ic{font-size:30px;line-height:1}
@@ -193,6 +192,27 @@ td.drop{color:#74635f;text-decoration:line-through}
 .rbtn{flex:1;padding:12px}
 .rbtn.a.on{background:#2563eb;color:#fff;border-color:#2563eb}.rbtn.b.on{background:#c2410c;color:#fff;border-color:#c2410c}
 .winner-banner{text-align:center;font-size:24px;font-weight:800;color:var(--navy);margin:4px 0 8px}
+.tcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin:10px 0}
+.tcard{border:2px solid var(--line);border-radius:12px;padding:8px 10px;background:#fff}
+.tcard .tag{background:var(--navy)}
+.tcard .pchip{margin-top:6px}
+.tn-m{border:1px solid var(--line);border-radius:12px;padding:10px;margin:8px 0;background:#fffdf9}
+.tn-t{font-size:13px;font-weight:800;color:var(--navy);margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.tn-t .br{font-size:11px;padding:2px 8px;border-radius:8px;color:#fff;background:#2563eb}
+.tn-t .br.L{background:#c2410c}.tn-t .br.F{background:#a16207}
+.tn-vs{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center}
+.tn-side{padding:9px 6px;border-radius:10px;text-align:center;font-weight:700;background:#f6eee0;line-height:1.35;font-size:15px}
+.tn-side.ph{font-weight:500;color:var(--sub);background:#faf5ec;border:1px dashed #dccdb8;font-size:13px}
+.tn-side.won{background:var(--navy);color:#fff}
+.tn-side.lost{color:#9a8a86;text-decoration:line-through}
+.tn-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.tn-btns button{padding:11px 6px;font-size:15px;font-weight:700}
+.chk{display:flex;gap:10px;align-items:flex-start;font-size:14px;color:var(--text);margin:12px 0;line-height:1.45}
+.chk input{width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:var(--navy)}
+.pod{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0 12px}
+.pod>div{border-radius:14px;padding:12px 8px;text-align:center;background:#f6eee0}
+.pod .p1{background:#fff3cf;border:2px solid #d4a017}.pod .p2{background:#eef0f3;border:2px solid #9aa3ad}.pod .p3{background:#f7e6d6;border:2px solid #b87333}
+.pod b{display:block;font-size:12px;color:var(--sub);margin-bottom:4px}.pod span{font-weight:800;font-size:16px;line-height:1.4}
 </style>
 </head>
 <body>
@@ -730,7 +750,7 @@ function exportCSV(s){
   download(`Addiction_${fileDate(s.date)}.csv`,'\uFEFF'+rows.map(r=>r.map(cell).join(',')).join('\r\n'),'text/csv;charset=utf-8');
 }
 function exportBackup(){
-  const data={app:'badminton-scoreboard',version:1,exportedAt:Date.now(),history:loadHistory(),members:loadMembers(),teamHistory:loadTeamHist()};
+  const data={app:'badminton-scoreboard',version:1,exportedAt:Date.now(),history:loadHistory(),members:loadMembers(),teamHistory:loadTeamHist(),tournamentHistory:loadTNHist()};
   download(`Addiction_기록백업_${fileDate(Date.now())}.json`,JSON.stringify(data,null,2),'application/json');
 }
 function cleanSnap(s){
@@ -757,6 +777,7 @@ function importBackup(input){
       h.sort((a,b)=>b.date-a.date);saveHistory(h);
       if(!Array.isArray(data)&&Array.isArray(data.members))mergeMembers(data.members);
       if(!Array.isArray(data)&&Array.isArray(data.teamHistory))mergeTeamHist(data.teamHistory);
+      if(!Array.isArray(data)&&Array.isArray(data.tournamentHistory))mergeTNHist(data.tournamentHistory);
       render();
       const m=$('msg');m.className='msg ok';m.textContent=`불러왔어요: 새 기록 ${added}개, 갱신 ${updated}개`;
     }catch(e){
@@ -976,6 +997,7 @@ function renderMemberBox(mem){
 /* ---------- 화면 ---------- */
 function previewInfo(){
   if(UI.mode==='team'){teamPreview();return;}
+  if(UI.mode==='tn'){tnPreview();return;}
   const el=$('info');if(!el)return;
   captureDraft();const names=currentNames(),counts={};
   names.forEach(p=>counts[p]=(counts[p]||0)+1);
@@ -1260,6 +1282,7 @@ function render(){
   if(UI.view!=='history'){
     if(UI.mode==='pick'){$('app').innerHTML=renderModePick();$('topActions').innerHTML='<button class="ghost small" onclick="openHistory()">📁 개인전 기록</button>';return;}
     if(UI.mode==='team'){renderTeam();return;}
+    if(UI.mode==='tn'){renderTN();return;}
   }
   if(!S.current)UI.swapSel=null;
   if(S.phase!=='play')UI.restPick=false;
@@ -1300,8 +1323,10 @@ const teamInProgress=()=>T.phase!=='setup'||T.A.length+T.B.length>0;
 function initMode(){
   let last=null;try{last=localStorage.getItem(MODEKEY);}catch(e){}
   if(last==='team'&&teamInProgress())UI.mode='team';
+  else if(last==='tn'&&tnInProgress())UI.mode='tn';
   else if(S.phase!=='setup')UI.mode='solo';
   else if(teamInProgress())UI.mode='team';
+  else if(tnInProgress())UI.mode='tn';
   else UI.mode='pick';
 }
 function closeBoardIfOpen(){if(UI.board){UI.board=false;document.body.style.overflow='';keepAwake(false);}}
@@ -1317,6 +1342,7 @@ function renderModePick(){
   return `<div class="card"><h2>게임 방식을 골라 주세요</h2><div class="mode-grid">`
     +card('🏸','개인전','랜덤으로 2명씩 팀을 짜고, 라운드마다 팀 점수를 입력해서 개인 순위를 매겨요.',solo?'진행 중':'',"setMode('solo')")
     +card('🕵️','블라인드 팀전','A·B팀으로 나눠 라운드별 출전 선수를 상대 몰래 정하고, 한 라운드씩 공개하며 승패를 겨뤄요.',team?'진행 중':'',"setMode('team')")
+    +card('🏆','토너먼트','2명씩 팀을 짜서 예선부터 결승까지! 지더라도 패자조에서 다시 올라와 결승에 갈 수 있어요. (이벤트용)',tnInProgress()?'진행 중':'',"setMode('tn')")
     +`</div></div>`;
 }
 
@@ -1625,6 +1651,361 @@ async function shareTeamImage(rec,saveOnly){
     const name=`Addiction_${fileDate(rec.date)}_팀전.png`,file=new File([blob],name,{type:'image/png'});
     if(!saveOnly&&navigator.canShare&&navigator.canShare({files:[file]})){
       try{await navigator.share({files:[file],title:'Addiction 블라인드 팀전 결과'});return;}
+      catch(e){if(e&&e.name==='AbortError')return;}
+    }
+    download(name,blob,'image/png');
+    imgNote(saveOnly?'이미지를 저장했어요.':'이 기기에서는 공유 창이 열리지 않아 이미지를 저장했어요. 갤러리나 다운로드 폴더에서 단톡방에 올려 주세요.',true);
+  }catch(e){imgNote('이미지를 만들지 못했어요.');}
+}
+
+/* ---------- 토너먼트 모드 (승자조 · 패자조) ---------- */
+const NKEY='addiction-tn-v1',NHKEY='addiction-tn-history-v1';
+function newTN(){return {phase:'setup',teams:[],reset:false,order:null,results:{},id:null,date:null,saved:false};}
+function loadTN(){try{const t=JSON.parse(localStorage.getItem(NKEY)||'null');return t&&t.phase&&Array.isArray(t.teams)?t:null;}catch(e){return null;}}
+function saveTN(){try{localStorage.setItem(NKEY,JSON.stringify(TN));}catch(e){}}
+let TN=loadTN()||newTN();
+function loadTNHist(){try{const h=JSON.parse(localStorage.getItem(NHKEY)||'[]');return Array.isArray(h)?h:[];}catch(e){return [];}}
+function saveTNHist(h){try{localStorage.setItem(NHKEY,JSON.stringify(h));}catch(e){}}
+function mergeTNHist(list){
+  const h=loadTNHist();
+  list.forEach(r=>{if(r&&r.id&&Array.isArray(r.teams)&&Array.isArray(r.order)&&r.results&&!h.some(x=>x.id===r.id))h.push(r);});
+  h.sort((a,b)=>b.date-a.date);saveTNHist(h);
+}
+const tnInProgress=()=>TN.phase!=='setup'||TN.teams.length>0;
+
+/* --- 대진표 계산: 저장된 건 '팀 순서'와 '승자 기록'뿐, 나머지는 매번 계산 --- */
+function tnBuild(tn){
+  const order=tn.order,size=order.length,k=Math.round(Math.log2(size)),N=tn.teams.length;
+  const M=[],byId={};let n=0;
+  const mk=(br,rd,i,a,b)=>{const m={id:'m'+(n++),br,rd,i,a,b};M.push(m);byId[m.id]=m;return m;};
+  const W=[],L=[];
+  W[1]=[];for(let i=0;i<size/2;i++)W[1].push(mk('W',1,i,{t:order[2*i]},{t:order[2*i+1]}));
+  for(let r=2;r<=k;r++){W[r]=[];for(let i=0;i<size/2**r;i++)W[r].push(mk('W',r,i,{w:W[r-1][2*i].id},{w:W[r-1][2*i+1].id}));}
+  L[1]=[];for(let i=0;i<W[1].length/2;i++)L[1].push(mk('L',1,i,{l:W[1][2*i].id},{l:W[1][2*i+1].id}));
+  for(let j=1;j<=k-1;j++){
+    const prev=L[2*j-1],drop=W[j+1];L[2*j]=[];
+    for(let i=0;i<prev.length;i++)L[2*j].push(mk('L',2*j,i,{w:prev[i].id},{l:drop[prev.length-1-i].id}));
+    if(j<k-1){const cur=L[2*j];L[2*j+1]=[];for(let i=0;i<cur.length/2;i++)L[2*j+1].push(mk('L',2*j+1,i,{w:cur[2*i].id},{w:cur[2*i+1].id}));}
+  }
+  const lastL=L[2*(k-1)][0];
+  const F=mk('F',1,0,{w:W[k][0].id},{w:lastL.id});
+  const F2=mk('F',2,0,{s:F.id,side:'a'},{s:F.id,side:'b'});
+  const sb=src=>{
+    if('t' in src)return src.t==='BYE';
+    if('w' in src){const m=byId[src.w];return sb(m.a)&&sb(m.b);}
+    if('l' in src){const m=byId[src.l];return sb(m.a)||sb(m.b);}
+    return false;
+  };
+  const isBye=m=>m!==F2&&(sb(m.a)||sb(m.b));
+  const memo={};
+  const val=src=>{
+    if('t' in src)return src.t;
+    if('w' in src)return res(byId[src.w]).winner;
+    if('l' in src)return res(byId[src.l]).loser;
+    return val(byId[src.s][src.side]);
+  };
+  function res(m){
+    if(memo[m.id])return memo[m.id];
+    const r={a:null,b:null,winner:null,loser:null,auto:false,active:true};memo[m.id]=r;
+    if(m===F2){
+      const f=res(F);r.a=f.a;r.b=f.b;
+      r.active=!!tn.reset&&f.winner!==null&&f.winner===f.b;
+      if(!r.active)return r;
+    }else{r.a=val(m.a);r.b=val(m.b);}
+    if(r.a===null||r.b===null)return r;
+    if(r.a==='BYE'||r.b==='BYE'){
+      r.auto=true;
+      if(r.a==='BYE'&&r.b==='BYE'){r.winner='BYE';r.loser='BYE';}
+      else if(r.a==='BYE'){r.winner=r.b;r.loser='BYE';}
+      else{r.winner=r.a;r.loser='BYE';}
+      return r;
+    }
+    const w=tn.results[m.id];
+    if(w!==undefined&&(w===r.a||w===r.b)){r.winner=w;r.loser=w===r.a?r.b:r.a;}
+    return r;
+  }
+  const vis=M.filter(m=>m!==F2&&!isBye(m)),cnt={};
+  vis.forEach(m=>{const key=m.br+m.rd;cnt[key]=(cnt[key]||0)+1;m.n=cnt[key];});F2.n=1;
+  const lRounds=[...new Set(vis.filter(m=>m.br==='L').map(m=>m.rd))].sort((a,b)=>a-b);
+  const stage=m=>{
+    if(m.br==='F')return m===F?'결승':'결승 2차전';
+    if(m.br==='W'){const sz=2**(k-m.rd+1);return(m.rd===1&&N<size)?'예선':(sz===2?'승자조 결승':sz+'강');}
+    const idx=lRounds.indexOf(m.rd);return idx===lRounds.length-1?'패자조 결승':`패자조 ${idx+1}라운드`;
+  };
+  const tname=t=>tn.teams[t].join(' · ');
+  const srcLabel=src=>{
+    if('t' in src)return tname(src.t);
+    if('w' in src){const m=byId[src.w];return isBye(m)?srcLabel(sb(m.a)?m.b:m.a):`${stage(m)} ${m.n}경기 승자`;}
+    if('l' in src){const m=byId[src.l];return `${stage(m)} ${m.n}경기 패자`;}
+    return '';
+  };
+  const fr=res(F);let champ=null,runner=null;
+  if(fr.winner!==null){
+    if(fr.winner===fr.a){champ=fr.a;runner=fr.b;}
+    else if(!tn.reset){champ=fr.b;runner=fr.a;}
+    else{const r2=res(F2);if(r2.winner!==null){champ=r2.winner;runner=r2.loser;}}
+  }
+  const third=res(lastL).loser;
+  const f2on=res(F2).active;
+  const all=f2on?vis.concat([F2]):vis;
+  const rank=m=>({W:0,L:1,F:2}[m.br])*1000+m.rd*50+m.i;
+  all.sort((x,y)=>rank(x)-rank(y));
+  const ready=all.filter(m=>{const r=res(m);return r.a!==null&&r.b!==null&&r.winner===null;});
+  const done=all.filter(m=>res(m).winner!==null).length;
+  return {M,byId,F,F2,res,val,isBye,vis,all,stage,tname,srcLabel,champ,runner,third:(third==='BYE'?null:third),ready,done,total:all.length,N,k};
+}
+function tnPrune(tn){
+  const B=tnBuild(tn);
+  Object.keys(tn.results).forEach(id=>{const m=B.byId[id];if(!m){delete tn.results[id];return;}const r=B.res(m);if(r.auto||r.winner!==tn.results[id])delete tn.results[id];});
+}
+
+/* --- 화면 --- */
+function tnPreview(){
+  const el=$('info');if(!el)return;
+  captureDraft();const names=currentNames(),counts={};
+  names.forEach(p=>counts[p]=(counts[p]||0)+1);
+  const dup=Object.keys(counts).filter(p=>counts[p]>1),n=Object.keys(counts).length;
+  const c=$('attendeeCount');if(c)c.textContent=`${names.length}명 입력`;
+  let warn=false,t='';
+  if(dup.length){warn=true;t=`중복 이름 ${dup.length}개: ${dup.join(', ')} · 이름을 구분해 주세요.`;}
+  else if(n&&n%2){warn=true;t=`${n}명 · 홀수 인원은 아직 지원하지 않아요. 짝수로 맞춰 주세요.`;}
+  else if(n&&n<6){warn=true;t=`최소 6명(3팀)이 필요해요. 현재 ${n}명이에요.`;}
+  else if(n)t=`${n}명 → ${n/2}팀이 겨뤄요.`;
+  el.style.color=warn?'var(--warn)':'';el.textContent=t;
+}
+function renderTN(){
+  let h;
+  if(UI.tnView==='history')h=renderTNHistory();
+  else if(TN.phase==='setup')h=renderTNSetup();
+  else if(TN.phase==='teams')h=renderTNTeams();
+  else if(TN.phase==='play')h=renderTNPlay();
+  else h=renderTNDone();
+  $('app').innerHTML=h;
+  $('topActions').innerHTML='<button class="ghost small" onclick="goPick()">🏠 모드</button><button class="ghost small" onclick="openTNHistory()">📁 토너먼트 기록</button>';
+  if(TN.phase==='setup'&&!UI.tnView)previewInfo();
+}
+function renderTNSetup(){
+  const mem=loadMembers(),guests=UI.guests!=null?UI.guests:'';
+  return `<div class="card"><div class="attendee-head"><h2>🏆 토너먼트 · 참석자</h2><span class="count-pill" id="attendeeCount">0명 입력</span></div>
+  <div class="sec-title">정회원 출석부 (온 사람을 체크하세요)</div>${renderMemberBox(mem)}
+  <label>게스트 (이름을 쉼표 또는 줄바꿈으로 구분)</label>
+  <textarea id="names" rows="2" oninput="previewInfo()" placeholder="예) 홍길동, 김게스트">${esc(guests)}</textarea>
+  <div class="input-hint" id="info"></div>
+  <div class="msg" id="tmsg"></div>
+  <div class="btns"><button class="primary" onclick="tnMakeTeams()">랜덤으로 2명씩 팀 짜기</button></div></div>`;
+}
+function tnMakeTeams(){
+  const names=currentNames(),n=names.length;
+  if(n<6){tmsg(`최소 6명(3팀)이 필요해요 (지금 ${n}명).`);return;}
+  if(n%2){tmsg(`홀수 인원(${n}명)은 아직 지원하지 않아요. 짝수로 맞춰 주세요.`);return;}
+  if(n>64){tmsg('최대 64명(32팀)까지 가능해요.');return;}
+  if(new Set(names).size!==n){tmsg('같은 이름이 있어요. 구분되게 바꿔 주세요 (예: 김철수A).');return;}
+  tnShuffleInto(names);TN.phase='teams';TN.reset=!!TN.reset;saveTN();UI.tnSel=null;render();window.scrollTo(0,0);
+}
+function tnShuffleInto(names){
+  names=names.slice();
+  for(let i=names.length-1;i>0;i--){const j=randInt(i+1);[names[i],names[j]]=[names[j],names[i]];}
+  TN.teams=[];for(let i=0;i<names.length;i+=2)TN.teams.push([names[i],names[i+1]]);
+}
+function tnReshuffle(){tnShuffleInto(TN.teams.flat());UI.tnSel=null;saveTN();render();}
+function tnBackToAttendees(){
+  if(!confirm('팀 짜기를 취소하고 참석자 선택으로 돌아갈까요?'))return;
+  TN.teams=[];TN.phase='setup';saveTN();render();
+}
+function tnPick(t,p){
+  const cur=UI.tnSel;
+  if(!cur){UI.tnSel=[t,p];keepScroll();return;}
+  if(cur[0]===t&&cur[1]===p){UI.tnSel=null;keepScroll();return;}
+  const x=TN.teams[cur[0]][cur[1]];TN.teams[cur[0]][cur[1]]=TN.teams[t][p];TN.teams[t][p]=x;
+  UI.tnSel=null;saveTN();keepScroll();
+}
+function tnSetReset(v){TN.reset=!!v;saveTN();}
+function tnStagePreview(N){
+  const size=2**Math.ceil(Math.log2(N)),k=Math.log2(size),out=[];
+  for(let r=1;r<=k;r++){const sz=2**(k-r+1);out.push(r===1&&N<size?'예선':(sz===2?'승자조 결승':sz+'강'));}
+  return out.join(' → ')+' · 패자조 → 결승';
+}
+function renderTNTeams(){
+  const N=TN.teams.length,sel=UI.tnSel;
+  const chips=TN.teams.map((tm,t)=>`<div class="tcard"><span class="tag">${t+1}팀</span><br>${tm.map((n,p)=>`<button type="button" class="pchip${sel&&sel[0]===t&&sel[1]===p?' sel':''}" onclick="tnPick(${t},${p})">${esc(n)}</button>`).join('')}</div>`).join('');
+  return `<div class="card"><h2>🏆 팀 구성 확인 · ${N}팀</h2>
+  <div class="tcards">${chips}</div>
+  <p class="sub">이름 두 명을 차례로 누르면 서로 자리가 바뀌어요.</p>
+  <div class="btns"><button class="ghost" onclick="tnReshuffle()">🔀 다시 섞기</button><button class="ghost" onclick="tnBackToAttendees()">← 참석자 다시 고르기</button></div>
+  <div class="rest-box" style="margin-top:14px">진행 순서: <b>${tnStagePreview(N)}</b><br>전체 ${2*N-2}~${2*N-1}경기 · 모든 팀이 최소 2경기를 해요.</div>
+  <label class="chk"><input type="checkbox" ${TN.reset?'checked':''} onchange="tnSetReset(this.checked)"><span>결승에서 패자조 우승팀이 이기면 <b>한 판 더</b> (승자조 우승팀도 한 번은 져도 되도록). 끄면 결승은 한 판이에요.</span></label>
+  <div class="btns"><button class="primary" onclick="tnStart()">대진표 만들기 · 토너먼트 시작</button></div></div>`;
+}
+function tnStart(){
+  const N=TN.teams.length,size=2**Math.ceil(Math.log2(N)),byes=size-N,m=size/2;
+  const idx=Array.from({length:N},(_,i)=>i);
+  for(let i=N-1;i>0;i--){const j=randInt(i+1);[idx[i],idx[j]]=[idx[j],idx[i]];}
+  const ms=Array.from({length:m},(_,i)=>i);
+  for(let i=m-1;i>0;i--){const j=randInt(i+1);[ms[i],ms[j]]=[ms[j],ms[i]];}
+  const byeSet=new Set(ms.slice(0,byes)),order=[];let c=0;
+  for(let i=0;i<m;i++){order.push(idx[c++]);order.push(byeSet.has(i)?'BYE':idx[c++]);}
+  TN.order=order;TN.results={};TN.phase='play';TN.id=newId();TN.date=Date.now();TN.saved=false;
+  saveTN();render();window.scrollTo(0,0);
+}
+const tnTag=m=>`<span class="br ${m.br}">${m.br==='W'?'승자조':m.br==='L'?'패자조':'결승'}</span>`;
+function tnSideHtml(B,m,side,r,editable){
+  const v=r[side];
+  if(v===null)return `<div class="tn-side ph">${esc(B.srcLabel(m[side]))}</div>`;
+  const cls=r.winner===null?'':(r.winner===v?' won':' lost');
+  return `<div class="tn-side${cls}">${esc(B.tname(v))}</div>`;
+}
+function tnMatchHtml(B,m,mode){
+  const r=B.res(m);
+  const head=`<div class="tn-t"><span>${esc(B.stage(m))} · ${m.n}경기</span>${tnTag(m)}</div>`;
+  let h=`<div class="tn-m">${head}<div class="tn-vs">${tnSideHtml(B,m,'a',r)}<span class="sub">vs</span>${tnSideHtml(B,m,'b',r)}</div>`;
+  if(mode==='ready'){
+    h+=`<div class="tn-btns"><button onclick="tnWin('${m.id}',${r.a})">${esc(B.tname(r.a))} 승</button><button onclick="tnWin('${m.id}',${r.b})">${esc(B.tname(r.b))} 승</button></div>`;
+  }else if(mode==='list'&&r.winner!==null)h+=`<div style="text-align:right;margin-top:6px"><button class="ghost small" onclick="tnUndo('${m.id}')">결과 수정</button></div>`;
+  return h+'</div>';
+}
+function tnWin(id,t){
+  TN.results[id]=t;tnPrune(TN);
+  const B=tnBuild(TN);
+  if(B.champ!==null){tnFinish();return;}
+  saveTN();keepScroll();
+}
+function tnUndo(id){
+  const B=tnBuild(TN),after=B.all.filter(m=>m.id!==id&&B.res(m).winner!==null).length;
+  if(after>0&&!confirm('이 경기 결과를 고치면 이후 경기 중 영향받는 결과는 함께 사라질 수 있어요. 계속할까요?'))return;
+  delete TN.results[id];tnPrune(TN);saveTN();keepScroll();
+}
+function tnSections(B,mode){
+  const groups=[['승자조','W'],['패자조','L'],['결승','F']];let h='';
+  groups.forEach(([title,br])=>{
+    const ms=B.all.filter(m=>m.br===br);if(!ms.length)return;
+    h+=`<div class="sec-title" style="margin-top:14px">${title}</div>`;
+    ms.forEach(m=>{h+=tnMatchHtml(B,m,mode);});
+  });
+  return h;
+}
+function renderTNPlay(){
+  const B=tnBuild(TN);
+  let h=`<div class="card"><h2>🏆 토너먼트</h2><div class="sub" style="font-size:15px;font-weight:700">${B.N}팀 · ${B.done}/${B.total}경기 완료</div>
+  <div style="height:10px;background:#f1e8d8;border-radius:6px;margin:8px 0"><div style="height:10px;border-radius:6px;background:var(--navy);width:${Math.round(B.done/Math.max(1,B.total)*100)}%"></div></div></div>`;
+  h+=`<div class="card"><h2>지금 할 수 있는 경기</h2><div class="sub">끝난 경기의 이긴 팀 이름을 누르세요. 코트는 상황에 맞게 배정하시면 돼요.</div>`;
+  h+=B.ready.length?B.ready.map(m=>tnMatchHtml(B,m,'ready')).join(''):'<p class="sub">진행할 경기가 없어요.</p>';
+  h+='</div>';
+  h+=`<div class="card"><h2>전체 대진표</h2>${tnSections(B,'list')}<div class="btns" style="margin-top:14px"><button class="ghost danger" onclick="tnNew()">토너먼트 처음부터 다시</button></div></div>`;
+  return h;
+}
+function tnRecord(t){return {id:t.id,date:t.date,type:'tn',teams:t.teams.map(x=>x.slice()),order:t.order.slice(),reset:!!t.reset,results:Object.assign({},t.results)};}
+function tnFinish(){
+  TN.phase='done';
+  if(!TN.saved){const h=loadTNHist(),rec=tnRecord(TN),i=h.findIndex(x=>x.id===rec.id);if(i>=0)h[i]=rec;else h.unshift(rec);saveTNHist(h);TN.saved=true;}
+  saveTN();render();window.scrollTo(0,0);
+}
+function tnNew(){
+  if(TN.phase!=='done'&&!confirm('진행 중인 토너먼트 기록이 사라져요. 새로 시작할까요?'))return;
+  TN=newTN();saveTN();UI.guests=null;UI.checked=null;render();window.scrollTo(0,0);
+}
+function tnPodium(B){
+  const nm=t=>t===null?'-':B.tname(t).split(' · ').map(esc).join('<br>');
+  return `<div class="pod"><div class="p1"><b>🏆 우승</b><span>${nm(B.champ)}</span></div><div class="p2"><b>🥈 준우승</b><span>${nm(B.runner)}</span></div><div class="p3"><b>🥉 3위</b><span>${nm(B.third)}</span></div></div>`;
+}
+function tnResultHtml(rec){
+  const B=tnBuild(rec);
+  return `${tnPodium(B)}<div class="sub" style="text-align:center">${B.N}팀 · 총 ${B.total}경기</div>${tnSections(B,'view')}`;
+}
+function tnActions(expr){
+  return `<div class="btns"><button class="primary" onclick="shareTNImage(${expr})">🖼 결과 이미지 공유</button></div>
+  <div class="btns"><button class="ghost" onclick="copyText(tnText(${expr}),'msg')">결과 텍스트 복사</button><button class="ghost" onclick="shareTNImage(${expr},true)">이미지로 저장</button></div>
+  <div class="msg" id="msg"></div>`;
+}
+function renderTNDone(){
+  const rec=tnRecord(TN);
+  return `<div class="card"><h2>🏆 토너먼트 결과</h2>${tnResultHtml(rec)}${tnActions('tnRecord(TN)')}
+  <div class="btns"><button class="ghost" onclick="tnNew()">새 토너먼트 시작</button><button class="ghost" onclick="goPick()">🏠 모드 선택</button></div></div>`;
+}
+function openTNHistory(){UI.tnView='history';UI.tnHistIdx=null;render();window.scrollTo(0,0);}
+function closeTNHistory(){UI.tnView=null;UI.tnHistIdx=null;render();window.scrollTo(0,0);}
+function openTNHist(i){UI.tnHistIdx=i;render();window.scrollTo(0,0);}
+function deleteTNHist(i){
+  const h=loadTNHist(),r=h[i];
+  if(!r||!confirm(`${fmtDate(r.date)} 토너먼트 기록을 삭제할까요?`))return;
+  h.splice(i,1);saveTNHist(h);UI.tnHistIdx=null;render();
+}
+function renderTNHistory(){
+  const h=loadTNHist(),i=UI.tnHistIdx,r=i!=null?h[i]:null;
+  if(r)return `<div class="card"><div class="attendee-head"><h2>${fmtDate(r.date)} · 토너먼트</h2><button class="ghost small" onclick="openTNHistory()">← 목록</button></div>
+    ${tnResultHtml(r)}${tnActions(`loadTNHist()[${i}]`)}<div class="btns"><button class="ghost danger" onclick="deleteTNHist(${i})">이 기록 삭제</button></div></div>`;
+  let html=`<div class="card"><div class="attendee-head"><h2>토너먼트 기록</h2><button class="ghost small" onclick="closeTNHistory()">← 돌아가기</button></div>`;
+  html+=h.length?h.map((x,k)=>{const B=tnBuild(x);
+    return `<button class="hist-item" onclick="openTNHist(${k})"><span><b>${fmtDate(x.date)}</b> · ${x.teams.length}팀</span><span class="sub">🏆 ${B.champ!==null?esc(B.tname(B.champ)):'-'}</span></button>`;}).join('')
+    :'<p class="sub">아직 저장된 토너먼트 기록이 없어요. 우승팀이 정해지면 자동으로 저장돼요.</p>';
+  return html+'</div>';
+}
+function tnText(rec){
+  const B=tnBuild(rec),d=new Date(rec.date),nm=t=>t===null?'-':B.tname(t);
+  let t=`🏆 Addiction 토너먼트 결과 (${d.getMonth()+1}/${d.getDate()}, ${B.N}팀)\n🥇 우승: ${nm(B.champ)}\n🥈 준우승: ${nm(B.runner)}\n🥉 3위: ${nm(B.third)}\n`;
+  let last='';
+  B.all.forEach(m=>{
+    const r=B.res(m),st=B.stage(m),tag=m.br==='W'?'승자조 ':m.br==='L'?'패자조 ':'';
+    const title=(m.br==='L'||m.br==='F'||st.startsWith('승자조'))?st:tag+st;
+    if(title!==last){t+=`\n[${title}]\n`;last=title;}
+    if(r.winner===null)return;
+    t+=` ${nm(r.winner)}  승  (vs ${nm(r.loser)})\n`;
+  });
+  return t.trim();
+}
+function tnCanvas(rec){
+  const B=tnBuild(rec),W=1080,P0=40,nm=t=>t===null?'-':B.tname(t);
+  const groups=[];let cur=null;
+  B.all.forEach(m=>{
+    const r=B.res(m);if(r.winner===null)return;
+    const st0=B.stage(m),title=(m.br==='W'&&!st0.startsWith('승자조')?'승자조 · ':'')+st0;
+    if(!cur||cur.title!==title){cur={title,br:m.br,rows:[]};groups.push(cur);}
+    cur.rows.push({w:nm(r.winner),l:nm(r.loser)});
+  });
+  const rowH=60,gh=52,top1=204,podH=210,top2=top1+podH+24;
+  let H=top2;groups.forEach(g=>{H+=gh+g.rows.length*rowH+14;});H+=100;
+  const {cv,c}=imgCanvas(W,H);
+  const g=c.createLinearGradient(0,0,W,0);g.addColorStop(0,'#771133');g.addColorStop(1,'#9a2549');c.fillStyle=g;c.fillRect(0,0,W,176);
+  c.fillStyle='#f8e8cf';c.textBaseline='alphabetic';c.textAlign='left';
+  c.font=`800 54px ${IMG_FONT}`;c.fillText('Addiction 토너먼트',48,84);
+  const d=new Date(rec.date),wd='일월화수목금토'[d.getDay()];
+  c.font=`600 28px ${IMG_FONT}`;c.fillText(`${d.getFullYear()}.${d.getMonth()+1}.${d.getDate()} (${wd}) · ${B.N}팀 ${B.N*2}명 · 총 ${B.total}경기`,48,128);
+  // 시상대
+  const pw=(W-2*P0-40)/3,defs=[['우승',B.champ,'#fff3cf','#d4a017'],['준우승',B.runner,'#eef0f3','#9aa3ad'],['3위',B.third,'#f7e6d6','#b87333']];
+  defs.forEach(([label,t,bg,bd],i)=>{
+    const x=P0+i*(pw+20);
+    c.save();rrect(c,x,top1,pw,podH,20);c.fillStyle=bg;c.fill();c.lineWidth=4;c.strokeStyle=bd;c.stroke();c.restore();
+    c.textAlign='center';c.textBaseline='middle';c.fillStyle=bd;c.font=`800 32px ${IMG_FONT}`;c.fillText(label,x+pw/2,top1+42);
+    c.fillStyle='#2b1519';c.font=`800 ${i===0?40:34}px ${IMG_FONT}`;
+    const names=t===null?['-']:B.tname(t).split(' · ');
+    names.forEach((n,j)=>c.fillText(n,x+pw/2,top1+104+j*(i===0?52:46)));
+  });
+  let y=top2;
+  groups.forEach(gr=>{
+    const h=gh+gr.rows.length*rowH;
+    c.save();rrect(c,P0,y,W-2*P0,h,18);c.fillStyle='#fffdf9';c.shadowColor='rgba(119,17,51,.12)';c.shadowBlur=14;c.fill();c.restore();
+    c.save();rrect(c,P0,y,W-2*P0,h,18);c.clip();
+    c.fillStyle=gr.br==='F'?'#f3e1b0':gr.br==='L'?'#f6dccd':'#dfe8fb';c.fillRect(P0,y,W-2*P0,gh);
+    c.textAlign='left';c.textBaseline='middle';c.fillStyle='#2b1519';c.font=`800 28px ${IMG_FONT}`;c.fillText(gr.title,P0+24,y+gh/2+1);
+    gr.rows.forEach((r,i)=>{
+      const ry=y+gh+i*rowH,cy=ry+rowH/2;
+      c.fillStyle=i%2?'#fbf5ea':'#fffdf9';c.fillRect(P0,ry,W-2*P0,rowH);
+      c.textAlign='right';c.fillStyle='#771133';c.font=`800 28px ${IMG_FONT}`;c.fillText(r.w,W/2-50,cy+1);
+      c.textAlign='center';c.fillStyle='#8a7a76';c.font=`600 22px ${IMG_FONT}`;c.fillText('승',W/2-20,cy+1);c.fillText('vs',W/2+20,cy+1);
+      c.textAlign='left';c.fillStyle='#8a7a76';c.font=`600 26px ${IMG_FONT}`;c.fillText(r.l,W/2+50,cy+1);
+    });
+    c.restore();y+=h+14;
+  });
+  c.textAlign='right';c.textBaseline='alphabetic';c.fillStyle='#771133';c.globalAlpha=.55;c.font=`800 22px ${IMG_FONT}`;c.fillText('ADDICTION CREW',W-P0-8,H-24);c.globalAlpha=1;
+  return cv;
+}
+async function shareTNImage(rec,saveOnly){
+  try{
+    try{await document.fonts.ready;}catch(e){}
+    const blob=await new Promise(res=>tnCanvas(rec).toBlob(b=>res(b),'image/png'));
+    if(!blob){imgNote('이미지를 만들지 못했어요.');return;}
+    const name=`Addiction_${fileDate(rec.date)}_토너먼트.png`,file=new File([blob],name,{type:'image/png'});
+    if(!saveOnly&&navigator.canShare&&navigator.canShare({files:[file]})){
+      try{await navigator.share({files:[file],title:'Addiction 토너먼트 결과'});return;}
       catch(e){if(e&&e.name==='AbortError')return;}
     }
     download(name,blob,'image/png');
