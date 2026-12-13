@@ -213,6 +213,22 @@ td.drop{color:#74635f;text-decoration:line-through}
 .pod>div{border-radius:14px;padding:12px 8px;text-align:center;background:#f6eee0}
 .pod .p1{background:#fff3cf;border:2px solid #d4a017}.pod .p2{background:#eef0f3;border:2px solid #9aa3ad}.pod .p3{background:#f7e6d6;border:2px solid #b87333}
 .pod b{display:block;font-size:12px;color:var(--sub);margin-bottom:4px}.pod span{font-weight:800;font-size:16px;line-height:1.4}
+.gm{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center}
+.gm .nm{padding:9px 6px;border-radius:10px;text-align:center;font-weight:700;background:#f6eee0;line-height:1.35;font-size:15px}
+.gm .nm.won{background:var(--navy);color:#fff}.gm .nm.lost{color:#9a8a86}
+.gm .in{display:flex;align-items:center;gap:4px}
+.gm .in input{width:54px;padding:9px 4px;text-align:center;font-size:17px;font-weight:700}
+.gm .sc{font-size:22px;font-weight:800;color:var(--navy);white-space:nowrap}
+.gm-btn{display:flex;justify-content:flex-end;margin-top:6px}
+.gm-btn button{padding:8px 16px;font-size:14px}
+table.st{font-size:13px}table.st th,table.st td{padding:7px 4px}
+table.st td.tm{text-align:left;font-weight:700;white-space:normal;min-width:96px}
+table.st tr.adv{background:#eaf4ee}table.st tr.lb{background:#fdf1e4}
+table.st .key{color:var(--navy);font-weight:800}
+.tiebtn{padding:2px 8px;font-size:12px;margin-right:4px;border-radius:8px}
+.rnd{font-size:12px;font-weight:800;color:var(--sub);margin:10px 0 2px}
+.radio{display:flex;gap:8px;align-items:flex-start;font-size:14px;margin:6px 0;line-height:1.45}
+.radio input{width:18px;height:18px;margin:2px 0 0;flex:none;accent-color:var(--navy)}
 </style>
 </head>
 <body>
@@ -1342,7 +1358,7 @@ function renderModePick(){
   return `<div class="card"><h2>게임 방식을 골라 주세요</h2><div class="mode-grid">`
     +card('🏸','개인전','랜덤으로 2명씩 팀을 짜고, 라운드마다 팀 점수를 입력해서 개인 순위를 매겨요.',solo?'진행 중':'',"setMode('solo')")
     +card('🕵️','블라인드 팀전','A·B팀으로 나눠 라운드별 출전 선수를 상대 몰래 정하고, 한 라운드씩 공개하며 승패를 겨뤄요.',team?'진행 중':'',"setMode('team')")
-    +card('🏆','토너먼트','2명씩 팀을 짜서 예선부터 결승까지! 지더라도 패자조에서 다시 올라와 결승에 갈 수 있어요. (이벤트용)',tnInProgress()?'진행 중':'',"setMode('tn')")
+    +card('🏆','토너먼트','2명씩 팀을 짜서 겨뤄요. 5팀 이하는 풀리그, 6팀 이상은 조별 예선 후 승자조·패자조로 이어져요. (이벤트용)',tnInProgress()?'진행 중':'',"setMode('tn')")
     +`</div></div>`;
 }
 
@@ -1658,37 +1674,124 @@ async function shareTeamImage(rec,saveOnly){
   }catch(e){imgNote('이미지를 만들지 못했어요.');}
 }
 
-/* ---------- 토너먼트 모드 (승자조 · 패자조) ---------- */
+/* ---------- 토너먼트 모드 ---------- */
+/* 5팀 이하: 풀리그 / 6팀 이상: 조별 예선(3~4팀) → 상위 2팀 승자조 · 나머지 패자조 → 결승 */
 const NKEY='addiction-tn-v1',NHKEY='addiction-tn-history-v1';
-function newTN(){return {phase:'setup',teams:[],reset:false,order:null,results:{},id:null,date:null,saved:false};}
-function loadTN(){try{const t=JSON.parse(localStorage.getItem(NKEY)||'null');return t&&t.phase&&Array.isArray(t.teams)?t:null;}catch(e){return null;}}
+function newTN(){return {phase:'setup',teams:[],reset:false,rankMode:'points',groups:[],w1:[],scores:{},results:{},tie:{},id:null,date:null,saved:false};}
+function loadTN(){try{const t=JSON.parse(localStorage.getItem(NKEY)||'null');if(!t||!t.phase||!Array.isArray(t.teams)||t.order)return null;return Object.assign(newTN(),t);}catch(e){return null;}}
 function saveTN(){try{localStorage.setItem(NKEY,JSON.stringify(TN));}catch(e){}}
 let TN=loadTN()||newTN();
-function loadTNHist(){try{const h=JSON.parse(localStorage.getItem(NHKEY)||'[]');return Array.isArray(h)?h:[];}catch(e){return [];}}
+function loadTNHist(){try{const h=JSON.parse(localStorage.getItem(NHKEY)||'[]');return Array.isArray(h)?h.filter(r=>r&&!r.order):[];}catch(e){return [];}}
 function saveTNHist(h){try{localStorage.setItem(NHKEY,JSON.stringify(h));}catch(e){}}
 function mergeTNHist(list){
   const h=loadTNHist();
-  list.forEach(r=>{if(r&&r.id&&Array.isArray(r.teams)&&Array.isArray(r.order)&&r.results&&!h.some(x=>x.id===r.id))h.push(r);});
+  list.forEach(r=>{if(r&&r.id&&Array.isArray(r.teams)&&r.scores&&r.results&&!r.order&&!h.some(x=>x.id===r.id))h.push(r);});
   h.sort((a,b)=>b.date-a.date);saveTNHist(h);
 }
 const tnInProgress=()=>TN.phase!=='setup'||TN.teams.length>0;
+const GN=i=>String.fromCharCode(65+i)+'조';
+const shufArr=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=randInt(i+1);[a[i],a[j]]=[a[j],a[i]];}return a;};
 
-/* --- 대진표 계산: 저장된 건 '팀 순서'와 '승자 기록'뿐, 나머지는 매번 계산 --- */
+/* --- 대진 만들기 --- */
+function circleRounds(list){
+  const a=list.slice();if(a.length%2)a.push(null);
+  const n=a.length,rounds=[];
+  for(let r=0;r<n-1;r++){
+    const ms=[];for(let i=0;i<n/2;i++){const x=a[i],y=a[n-1-i];if(x!==null&&y!==null)ms.push([x,y]);}
+    rounds.push(ms);a.splice(1,0,a.pop());
+  }
+  return rounds;
+}
+function tnGroupSizes(N){const g=Math.floor(N/3),rem=N-3*g;return Array.from({length:g},(_,i)=>3+(i<rem?1:0));}
+// 승자조 1라운드 배치: 조 1위가 부전승을 우선 받고, 같은 조 팀끼리는 되도록 늦게 만나게
+function tnSeedW1(g){
+  const size=2**Math.ceil(Math.log2(2*g)),b=size-2*g,m=size/2;
+  const seeds=[...Array.from({length:g},(_,i)=>`${i}:0`),...Array.from({length:g},(_,i)=>`${i}:1`)];
+  const byeT=seeds.slice(0,b),rest=seeds.slice(b),grp=x=>+x.split(':')[0],rk=x=>+x.split(':')[1];
+  const pairs=[],used=new Set();
+  rest.forEach((x,i)=>{
+    if(used.has(i))return;used.add(i);
+    const free=(y,k)=>!used.has(k)&&k>i;
+    let j=rest.findIndex((y,k)=>free(y,k)&&grp(y)!==grp(x)&&rk(y)!==rk(x));
+    if(j<0)j=rest.findIndex((y,k)=>free(y,k)&&grp(y)!==grp(x));
+    if(j<0)j=rest.findIndex((y,k)=>free(y,k));
+    used.add(j);pairs.push([x,rest[j]]);
+  });
+  const byeM=byeT.map(x=>[x,'BYE']);let best=null;
+  for(let t=0;t<300;t++){
+    const A=shufArr(byeM),B=shufArr(pairs),ord=[];let ia=0,ib=0;
+    for(let i=0;i<m;i++){if((i%2===0&&ia<A.length)||ib>=B.length)ord.push(A[ia++]);else ord.push(B[ib++]);}
+    let bad=0;
+    for(let i=0;i<m;i+=2){
+      const g1=new Set(ord[i].filter(x=>x!=='BYE').map(grp)),g2=ord[i+1]?ord[i+1].filter(x=>x!=='BYE').map(grp):[];
+      if(g2.some(x=>g1.has(x)))bad++;
+    }
+    if(!best||bad<best.bad){best={bad,ord};if(!bad)break;}
+  }
+  return best.ord.flat();
+}
+
+/* --- 순위 계산 (조별 / 풀리그 공통) --- */
+function tnStandings(tn,tl,ms){
+  const R={};tl.forEach(t=>R[t]={t,w:0,l:0,pf:0,pa:0});let doneCnt=0;
+  ms.forEach(m=>{
+    const s=tn.scores[m.id];
+    if(!s||!Number.isInteger(s[0])||!Number.isInteger(s[1])||s[0]===s[1])return;
+    doneCnt++;const A=R[m.a],B=R[m.b];
+    A.pf+=s[0];A.pa+=s[1];B.pf+=s[1];B.pa+=s[0];
+    if(s[0]>s[1]){A.w++;B.l++;}else{B.w++;A.l++;}
+  });
+  const wins=tn.rankMode==='wins';
+  const rows=tl.map(t=>{const r=R[t],gd=r.pf-r.pa;return {...r,gd,key:wins?[r.w,gd,r.pf]:[r.pf,gd,r.w],bonus:(tn.tie&&tn.tie[t])||0};});
+  rows.sort((x,y)=>{for(let i=0;i<3;i++)if(x.key[i]!==y.key[i])return y.key[i]-x.key[i];return y.bonus-x.bonus||x.t-y.t;});
+  const same=(x,y)=>x.key.every((v,i)=>v===y.key[i])&&x.bonus===y.bonus;
+  rows.forEach((r,i)=>{r.pos=i+1;r.tieAbove=i>0&&same(r,rows[i-1]);r.tied=r.tieAbove||(i<rows.length-1&&same(r,rows[i+1]));});
+  const done=doneCnt===ms.length,unresolved=rows.some((r,i)=>i>0&&i<=2&&r.tieAbove);
+  return {rows,done,resolved:done&&!unresolved,unresolved:done&&unresolved,doneCnt,total:ms.length};
+}
+
+/* --- 전체 계산: 저장된 건 팀·조·배치·점수·승자뿐, 나머지는 매번 계산 --- */
 function tnBuild(tn){
-  const order=tn.order,size=order.length,k=Math.round(Math.log2(size)),N=tn.teams.length;
+  const N=tn.teams.length,tname=t=>tn.teams[t].join(' · '),league=N<=5;
+  const groups=league?[Array.from({length:N},(_,i)=>i)]:tn.groups;
+  const GM=[],gmById={};
+  const gInfo=groups.map((tl,gi)=>{
+    const ms=[];
+    circleRounds(tl).forEach((rr,ri)=>rr.forEach(([a,b])=>{const m={id:`g${gi}_${a}_${b}`,g:gi,a,b,round:ri+1};ms.push(m);GM.push(m);gmById[m.id]=m;}));
+    return {gi,tl,ms,st:tnStandings(tn,tl,ms)};
+  });
+  const gDone=gInfo.reduce((a,g)=>a+g.st.doneCnt,0),gTotal=GM.length;
+  const B={tn,N,league,tname,gInfo,GM,gmById,champ:null,runner:null,third:null,all:[],ready:[],done:gDone,total:gTotal,stage:()=>'',srcLabel:()=>'',res:()=>({}),byId:{}};
+  if(league){
+    const st=gInfo[0].st;
+    if(st.resolved){B.champ=st.rows[0].t;B.runner=st.rows[1].t;B.third=N>=3?st.rows[2].t:null;}
+    return B;
+  }
+  /* 승자조 · 패자조 */
+  const size=tn.w1.length,k=Math.round(Math.log2(size));
   const M=[],byId={};let n=0;
   const mk=(br,rd,i,a,b)=>{const m={id:'m'+(n++),br,rd,i,a,b};M.push(m);byId[m.id]=m;return m;};
-  const W=[],L=[];
-  W[1]=[];for(let i=0;i<size/2;i++)W[1].push(mk('W',1,i,{t:order[2*i]},{t:order[2*i+1]}));
+  const slot=ref=>ref==='BYE'?{t:'BYE'}:{r:ref.split(':').map(Number)};
+  const W=[];W[1]=[];for(let i=0;i<size/2;i++)W[1].push(mk('W',1,i,slot(tn.w1[2*i]),slot(tn.w1[2*i+1])));
   for(let r=2;r<=k;r++){W[r]=[];for(let i=0;i<size/2**r;i++)W[r].push(mk('W',r,i,{w:W[r-1][2*i].id},{w:W[r-1][2*i+1].id}));}
-  L[1]=[];for(let i=0;i<W[1].length/2;i++)L[1].push(mk('L',1,i,{l:W[1][2*i].id},{l:W[1][2*i+1].id}));
-  for(let j=1;j<=k-1;j++){
-    const prev=L[2*j-1],drop=W[j+1];L[2*j]=[];
-    for(let i=0;i<prev.length;i++)L[2*j].push(mk('L',2*j,i,{w:prev[i].id},{l:drop[prev.length-1-i].id}));
-    if(j<k-1){const cur=L[2*j];L[2*j+1]=[];for(let i=0;i<cur.length/2;i++)L[2*j+1].push(mk('L',2*j+1,i,{w:cur[2*i].id},{w:cur[2*i+1].id}));}
+  const WL=W.map(a=>a?a.map(m=>({l:m.id})):null);
+  let rd=0;
+  const pairReduce=list=>{rd++;const out=[];for(let i=0;i<list.length;i+=2){const m=mk('L',rd,i/2,list[i],list[i+1]);out.push({w:m.id});}return out;};
+  const dropIn=(cur,D)=>{rd++;return cur.map((c,i)=>{const m=mk('L',rd,i,c,D[D.length-1-i]);return {w:m.id};});};
+  const left=[];
+  groups.forEach((tl,gi)=>{if(tl.length>2)left.push({r:[gi,2]});});
+  groups.forEach((tl,gi)=>{if(tl.length>3)left.push({r:[gi,3]});});
+  let cur=left.slice();while(cur.length&(cur.length-1))cur.push({t:'BYE'});
+  if(cur.length>1)cur=pairReduce(cur);               // 패자조에 남은 팀끼리 먼저 대결
+  let qi=1,D=WL[1];
+  while(true){
+    if(D===null){if(cur.length>1){cur=pairReduce(cur);continue;}break;}
+    if(cur.length===D.length){cur=dropIn(cur,D);qi++;D=qi<=k?WL[qi]:null;}
+    else if(cur.length>D.length)cur=pairReduce(cur);
+    else D=pairReduce(D);
   }
-  const lastL=L[2*(k-1)][0];
-  const F=mk('F',1,0,{w:W[k][0].id},{w:lastL.id});
+  const lastL=byId[cur[0].w];
+  const F=mk('F',1,0,{w:W[k][0].id},cur[0]);
   const F2=mk('F',2,0,{s:F.id,side:'a'},{s:F.id,side:'b'});
   const sb=src=>{
     if('t' in src)return src.t==='BYE';
@@ -1700,6 +1803,7 @@ function tnBuild(tn){
   const memo={};
   const val=src=>{
     if('t' in src)return src.t;
+    if('r' in src){const st=gInfo[src.r[0]].st;return st.resolved?(st.rows[src.r[1]]?st.rows[src.r[1]].t:'BYE'):null;}
     if('w' in src)return res(byId[src.w]).winner;
     if('l' in src)return res(byId[src.l]).loser;
     return val(byId[src.s][src.side]);
@@ -1729,12 +1833,12 @@ function tnBuild(tn){
   const lRounds=[...new Set(vis.filter(m=>m.br==='L').map(m=>m.rd))].sort((a,b)=>a-b);
   const stage=m=>{
     if(m.br==='F')return m===F?'결승':'결승 2차전';
-    if(m.br==='W'){const sz=2**(k-m.rd+1);return(m.rd===1&&N<size)?'예선':(sz===2?'승자조 결승':sz+'강');}
+    if(m.br==='W'){const sz=2**(k-m.rd+1);return sz===2?'승자조 결승':sz+'강';}
     const idx=lRounds.indexOf(m.rd);return idx===lRounds.length-1?'패자조 결승':`패자조 ${idx+1}라운드`;
   };
-  const tname=t=>tn.teams[t].join(' · ');
   const srcLabel=src=>{
-    if('t' in src)return tname(src.t);
+    if('t' in src)return '부전승';
+    if('r' in src)return `${GN(src.r[0])} ${src.r[1]+1}위`;
     if('w' in src){const m=byId[src.w];return isBye(m)?srcLabel(sb(m.a)?m.b:m.a):`${stage(m)} ${m.n}경기 승자`;}
     if('l' in src){const m=byId[src.l];return `${stage(m)} ${m.n}경기 패자`;}
     return '';
@@ -1746,17 +1850,24 @@ function tnBuild(tn){
     else{const r2=res(F2);if(r2.winner!==null){champ=r2.winner;runner=r2.loser;}}
   }
   const third=res(lastL).loser;
-  const f2on=res(F2).active;
-  const all=f2on?vis.concat([F2]):vis;
+  const all=res(F2).active?vis.concat([F2]):vis;
   const rank=m=>({W:0,L:1,F:2}[m.br])*1000+m.rd*50+m.i;
   all.sort((x,y)=>rank(x)-rank(y));
-  const ready=all.filter(m=>{const r=res(m);return r.a!==null&&r.b!==null&&r.winner===null;});
-  const done=all.filter(m=>res(m).winner!==null).length;
-  return {M,byId,F,F2,res,val,isBye,vis,all,stage,tname,srcLabel,champ,runner,third:(third==='BYE'?null:third),ready,done,total:all.length,N,k};
+  Object.assign(B,{M,byId,F,F2,res,val,isBye,stage,srcLabel,champ,runner,third:(third==='BYE'?null:third),all,
+    ready:all.filter(m=>{const r=res(m);return r.a!==null&&r.b!==null&&r.winner===null;}),
+    done:gDone+all.filter(m=>res(m).winner!==null).length,total:gTotal+all.length});
+  return B;
 }
 function tnPrune(tn){
-  const B=tnBuild(tn);
+  const B=tnBuild(tn);if(B.league)return;
   Object.keys(tn.results).forEach(id=>{const m=B.byId[id];if(!m){delete tn.results[id];return;}const r=B.res(m);if(r.auto||r.winner!==tn.results[id])delete tn.results[id];});
+}
+function tnPlan(N){
+  if(N<=5)return {text:`풀리그 · 모든 팀이 서로 한 번씩 (팀당 ${N-1}경기)`,total:N*(N-1)/2};
+  const sizes=tnGroupSizes(N);let c=0;const groups=sizes.map(sz=>{const a=Array.from({length:sz},(_,i)=>c+i);c+=sz;return a;});
+  const tmp=Object.assign(newTN(),{teams:Array.from({length:N},()=>['a','b']),groups,w1:tnSeedW1(sizes.length)});
+  const B=tnBuild(tmp),wn=[...new Set(B.all.filter(m=>m.br==='W').map(m=>B.stage(m)))];
+  return {text:`예선 조별리그(${sizes.map((s,i)=>`${GN(i)} ${s}팀`).join(' · ')}) → 상위 2팀 승자조(${wn.join(' → ')}), 나머지는 패자조 → 결승`,total:B.total};
 }
 
 /* --- 화면 --- */
@@ -1769,8 +1880,8 @@ function tnPreview(){
   let warn=false,t='';
   if(dup.length){warn=true;t=`중복 이름 ${dup.length}개: ${dup.join(', ')} · 이름을 구분해 주세요.`;}
   else if(n&&n%2){warn=true;t=`${n}명 · 홀수 인원은 아직 지원하지 않아요. 짝수로 맞춰 주세요.`;}
-  else if(n&&n<6){warn=true;t=`최소 6명(3팀)이 필요해요. 현재 ${n}명이에요.`;}
-  else if(n)t=`${n}명 → ${n/2}팀이 겨뤄요.`;
+  else if(n&&n<4){warn=true;t=`최소 4명(2팀)이 필요해요. 현재 ${n}명이에요.`;}
+  else if(n)t=`${n}명 → ${n/2}팀이 겨뤄요${n/2<=5?' (풀리그)':' (조별 예선 후 승자조·패자조)'}.`;
   el.style.color=warn?'var(--warn)':'';el.textContent=t;
 }
 function renderTN(){
@@ -1796,16 +1907,15 @@ function renderTNSetup(){
 }
 function tnMakeTeams(){
   const names=currentNames(),n=names.length;
-  if(n<6){tmsg(`최소 6명(3팀)이 필요해요 (지금 ${n}명).`);return;}
+  if(n<4){tmsg(`최소 4명(2팀)이 필요해요 (지금 ${n}명).`);return;}
   if(n%2){tmsg(`홀수 인원(${n}명)은 아직 지원하지 않아요. 짝수로 맞춰 주세요.`);return;}
   if(n>64){tmsg('최대 64명(32팀)까지 가능해요.');return;}
   if(new Set(names).size!==n){tmsg('같은 이름이 있어요. 구분되게 바꿔 주세요 (예: 김철수A).');return;}
-  tnShuffleInto(names);TN.phase='teams';TN.reset=!!TN.reset;saveTN();UI.tnSel=null;render();window.scrollTo(0,0);
+  tnShuffleInto(names);TN.phase='teams';saveTN();UI.tnSel=null;render();window.scrollTo(0,0);
 }
 function tnShuffleInto(names){
-  names=names.slice();
-  for(let i=names.length-1;i>0;i--){const j=randInt(i+1);[names[i],names[j]]=[names[j],names[i]];}
-  TN.teams=[];for(let i=0;i<names.length;i+=2)TN.teams.push([names[i],names[i+1]]);
+  names=shufArr(names);TN.teams=[];
+  for(let i=0;i<names.length;i+=2)TN.teams.push([names[i],names[i+1]]);
 }
 function tnReshuffle(){tnShuffleInto(TN.teams.flat());UI.tnSel=null;saveTN();render();}
 function tnBackToAttendees(){
@@ -1820,35 +1930,90 @@ function tnPick(t,p){
   UI.tnSel=null;saveTN();keepScroll();
 }
 function tnSetReset(v){TN.reset=!!v;saveTN();}
-function tnStagePreview(N){
-  const size=2**Math.ceil(Math.log2(N)),k=Math.log2(size),out=[];
-  for(let r=1;r<=k;r++){const sz=2**(k-r+1);out.push(r===1&&N<size?'예선':(sz===2?'승자조 결승':sz+'강'));}
-  return out.join(' → ')+' · 패자조 → 결승';
-}
+function tnSetRankMode(m){TN.rankMode=m;tnPrune(TN);saveTN();keepScroll();}
 function renderTNTeams(){
-  const N=TN.teams.length,sel=UI.tnSel;
+  const N=TN.teams.length,sel=UI.tnSel,plan=tnPlan(N);
   const chips=TN.teams.map((tm,t)=>`<div class="tcard"><span class="tag">${t+1}팀</span><br>${tm.map((n,p)=>`<button type="button" class="pchip${sel&&sel[0]===t&&sel[1]===p?' sel':''}" onclick="tnPick(${t},${p})">${esc(n)}</button>`).join('')}</div>`).join('');
   return `<div class="card"><h2>🏆 팀 구성 확인 · ${N}팀</h2>
   <div class="tcards">${chips}</div>
   <p class="sub">이름 두 명을 차례로 누르면 서로 자리가 바뀌어요.</p>
   <div class="btns"><button class="ghost" onclick="tnReshuffle()">🔀 다시 섞기</button><button class="ghost" onclick="tnBackToAttendees()">← 참석자 다시 고르기</button></div>
-  <div class="rest-box" style="margin-top:14px">진행 순서: <b>${tnStagePreview(N)}</b><br>전체 ${2*N-2}~${2*N-1}경기 · 모든 팀이 최소 2경기를 해요.</div>
-  <label class="chk"><input type="checkbox" ${TN.reset?'checked':''} onchange="tnSetReset(this.checked)"><span>결승에서 패자조 우승팀이 이기면 <b>한 판 더</b> (승자조 우승팀도 한 번은 져도 되도록). 끄면 결승은 한 판이에요.</span></label>
-  <div class="btns"><button class="primary" onclick="tnStart()">대진표 만들기 · 토너먼트 시작</button></div></div>`;
+  <div class="rest-box" style="margin-top:14px">진행 방식: <b>${plan.text}</b><br>전체 ${plan.total}경기 안팎 · 팀마다 최소 ${N<=5?N-1:2}경기 이상 해요.</div>
+  <div class="sec-title" style="margin-top:12px">${N<=5?'풀리그':'조별 예선'} 순위 기준</div>
+  <label class="radio"><input type="radio" name="rm" ${TN.rankMode!=='wins'?'checked':''} onchange="tnSetRankMode('points')"><span><b>총 득점</b> → 동률이면 득실차 → 승수 (기본)</span></label>
+  <label class="radio"><input type="radio" name="rm" ${TN.rankMode==='wins'?'checked':''} onchange="tnSetRankMode('wins')"><span><b>승수</b> → 동률이면 득실차 → 총 득점</span></label>
+  ${N>5?`<label class="chk"><input type="checkbox" ${TN.reset?'checked':''} onchange="tnSetReset(this.checked)"><span>결승에서 패자조 우승팀이 이기면 <b>한 판 더</b>. 끄면 결승은 한 판이에요.</span></label>`:''}
+  <div class="msg" id="tmsg"></div>
+  <div class="btns"><button class="primary" onclick="tnStart()">${N<=5?'풀리그 시작':'조 편성하고 토너먼트 시작'}</button></div></div>`;
 }
 function tnStart(){
-  const N=TN.teams.length,size=2**Math.ceil(Math.log2(N)),byes=size-N,m=size/2;
-  const idx=Array.from({length:N},(_,i)=>i);
-  for(let i=N-1;i>0;i--){const j=randInt(i+1);[idx[i],idx[j]]=[idx[j],idx[i]];}
-  const ms=Array.from({length:m},(_,i)=>i);
-  for(let i=m-1;i>0;i--){const j=randInt(i+1);[ms[i],ms[j]]=[ms[j],ms[i]];}
-  const byeSet=new Set(ms.slice(0,byes)),order=[];let c=0;
-  for(let i=0;i<m;i++){order.push(idx[c++]);order.push(byeSet.has(i)?'BYE':idx[c++]);}
-  TN.order=order;TN.results={};TN.phase='play';TN.id=newId();TN.date=Date.now();TN.saved=false;
+  const N=TN.teams.length;
+  TN.scores={};TN.results={};TN.tie={};TN.groups=[];TN.w1=[];
+  if(N>5){
+    const idx=shufArr(Array.from({length:N},(_,i)=>i)),sizes=tnGroupSizes(N);let c=0;
+    sizes.forEach(sz=>{TN.groups.push(idx.slice(c,c+sz));c+=sz;});
+    TN.w1=tnSeedW1(sizes.length);
+  }
+  TN.phase='play';TN.id=newId();TN.date=Date.now();TN.saved=false;
   saveTN();render();window.scrollTo(0,0);
 }
+
+/* --- 조별 · 풀리그 경기 / 순위표 --- */
+const sgn=v=>v>0?`+${v}`:String(v);
+function tnStandHtml(B,gi,editable){
+  const g=B.gInfo[gi],st=g.st,wins=B.tn.rankMode==='wins';
+  let h=`<div class="scroll"><table class="st"><tr><th>순위</th><th class="tm">팀</th><th>승</th><th>패</th><th>득점</th><th>실점</th><th>득실</th></tr>`;
+  st.rows.forEach((r,i)=>{
+    const cls=!B.league&&st.resolved?(i<2?'adv':'lb'):'';
+    const btn=editable&&st.done&&r.tieAbove?`<button class="ghost tiebtn" onclick="tnTieUp(${r.t})">▲</button>`:'';
+    h+=`<tr class="${cls}"><td>${btn}${st.done||r.w+r.l>0?r.pos:'-'}</td><td class="tm">${esc(B.tname(r.t))}</td><td${wins?' class="key"':''}>${r.w}</td><td>${r.l}</td><td${wins?'':' class="key"'}>${r.pf}</td><td>${r.pa}</td><td>${sgn(r.gd)}</td></tr>`;
+  });
+  h+='</table></div>';
+  if(st.unresolved)h+=`<div class="msg" style="min-height:0">동률이에요. 위에 있어야 할 팀의 ▲를 눌러 순서를 정해 주세요.</div>`;
+  else if(!B.league)h+=`<p class="sub">${st.resolved?'🟢 상위 2팀은 승자조, 나머지는 패자조로 가요.':`경기 ${st.doneCnt}/${st.total} 완료 · 모든 경기가 끝나면 진출 팀이 정해져요.`}</p>`;
+  return h;
+}
+function tnGMHtml(B,m,editable){
+  const s=B.tn.scores[m.id],valid=s&&Number.isInteger(s[0])&&Number.isInteger(s[1])&&s[0]!==s[1];
+  const ca=valid?(s[0]>s[1]?' won':' lost'):'',cb=valid?(s[1]>s[0]?' won':' lost'):'';
+  let mid,btn='';
+  if(valid){mid=`<span class="sc">${s[0]} : ${s[1]}</span>`;if(editable)btn=`<div class="gm-btn"><button class="ghost" onclick="tnClearScore('${m.id}')">점수 수정</button></div>`;}
+  else if(editable){mid=`<span class="in"><input type="number" inputmode="numeric" min="0" max="99" id="sa_${m.id}" placeholder="0"><b>:</b><input type="number" inputmode="numeric" min="0" max="99" id="sb_${m.id}" placeholder="0"></span>`;btn=`<div class="gm-btn"><button class="primary" style="width:auto" onclick="tnSetScore('${m.id}')">점수 확정</button></div>`;}
+  else mid='<span class="sub">vs</span>';
+  return `<div class="tn-m"><div class="gm"><div class="nm${ca}">${esc(B.tname(m.a))}</div>${mid}<div class="nm${cb}">${esc(B.tname(m.b))}</div></div>${btn}</div>`;
+}
+function tnGroupMatchesHtml(B,gi,editable){
+  const g=B.gInfo[gi];let h='',last=0;
+  g.ms.slice().sort((x,y)=>x.round-y.round).forEach(m=>{
+    if(B.league&&m.round!==last){h+=`<div class="rnd">${m.round}라운드</div>`;last=m.round;}
+    h+=tnGMHtml(B,m,editable);
+  });
+  return h;
+}
+function tnSetScore(mid){
+  const a=$('sa_'+mid),b=$('sb_'+mid);
+  const x=a&&a.value!==''?Number(a.value):NaN,y=b&&b.value!==''?Number(b.value):NaN;
+  if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||y<0||x>99||y>99){alert('두 팀의 점수를 0~99 사이 숫자로 모두 입력해 주세요.');return;}
+  if(x===y){alert('동점은 입력할 수 없어요. 배드민턴은 승패가 갈려야 해요.');return;}
+  TN.scores[mid]=[x,y];tnPrune(TN);
+  const B=tnBuild(TN);
+  if(B.league&&B.champ!==null){tnFinish();return;}
+  saveTN();keepScroll();
+}
+function tnClearScore(mid){
+  if(Object.keys(TN.results).length&&!confirm('점수를 고치면 순위가 바뀌어 이후 토너먼트 결과가 달라질 수 있어요. 계속할까요?'))return;
+  delete TN.scores[mid];tnPrune(TN);saveTN();keepScroll();
+}
+function tnTieUp(t){
+  const B=tnBuild(TN),g=B.gInfo.find(x=>x.tl.includes(t));if(!g)return;
+  const i=g.st.rows.findIndex(r=>r.t===t),above=g.st.rows[i-1];
+  if(!above||!g.st.rows[i].tieAbove)return;
+  TN.tie[t]=above.bonus+1;tnPrune(TN);saveTN();keepScroll();
+}
+
+/* --- 승자조 · 패자조 경기 --- */
 const tnTag=m=>`<span class="br ${m.br}">${m.br==='W'?'승자조':m.br==='L'?'패자조':'결승'}</span>`;
-function tnSideHtml(B,m,side,r,editable){
+function tnSideHtml(B,m,side,r){
   const v=r[side];
   if(v===null)return `<div class="tn-side ph">${esc(B.srcLabel(m[side]))}</div>`;
   const cls=r.winner===null?'':(r.winner===v?' won':' lost');
@@ -1856,17 +2021,14 @@ function tnSideHtml(B,m,side,r,editable){
 }
 function tnMatchHtml(B,m,mode){
   const r=B.res(m);
-  const head=`<div class="tn-t"><span>${esc(B.stage(m))} · ${m.n}경기</span>${tnTag(m)}</div>`;
-  let h=`<div class="tn-m">${head}<div class="tn-vs">${tnSideHtml(B,m,'a',r)}<span class="sub">vs</span>${tnSideHtml(B,m,'b',r)}</div>`;
-  if(mode==='ready'){
-    h+=`<div class="tn-btns"><button onclick="tnWin('${m.id}',${r.a})">${esc(B.tname(r.a))} 승</button><button onclick="tnWin('${m.id}',${r.b})">${esc(B.tname(r.b))} 승</button></div>`;
-  }else if(mode==='list'&&r.winner!==null)h+=`<div style="text-align:right;margin-top:6px"><button class="ghost small" onclick="tnUndo('${m.id}')">결과 수정</button></div>`;
+  let h=`<div class="tn-m"><div class="tn-t"><span>${esc(B.stage(m))} · ${m.n}경기</span>${tnTag(m)}</div><div class="tn-vs">${tnSideHtml(B,m,'a',r)}<span class="sub">vs</span>${tnSideHtml(B,m,'b',r)}</div>`;
+  if(mode==='ready')h+=`<div class="tn-btns"><button onclick="tnWin('${m.id}',${r.a})">${esc(B.tname(r.a))} 승</button><button onclick="tnWin('${m.id}',${r.b})">${esc(B.tname(r.b))} 승</button></div>`;
+  else if(mode==='list'&&r.winner!==null)h+=`<div style="text-align:right;margin-top:6px"><button class="ghost small" onclick="tnUndo('${m.id}')">결과 수정</button></div>`;
   return h+'</div>';
 }
 function tnWin(id,t){
   TN.results[id]=t;tnPrune(TN);
-  const B=tnBuild(TN);
-  if(B.champ!==null){tnFinish();return;}
+  if(tnBuild(TN).champ!==null){tnFinish();return;}
   saveTN();keepScroll();
 }
 function tnUndo(id){
@@ -1875,25 +2037,33 @@ function tnUndo(id){
   delete TN.results[id];tnPrune(TN);saveTN();keepScroll();
 }
 function tnSections(B,mode){
-  const groups=[['승자조','W'],['패자조','L'],['결승','F']];let h='';
-  groups.forEach(([title,br])=>{
+  let h='';
+  [['승자조','W'],['패자조','L'],['결승','F']].forEach(([title,br])=>{
     const ms=B.all.filter(m=>m.br===br);if(!ms.length)return;
     h+=`<div class="sec-title" style="margin-top:14px">${title}</div>`;
     ms.forEach(m=>{h+=tnMatchHtml(B,m,mode);});
   });
   return h;
 }
+function tnModeBar(){
+  const m=TN.rankMode==='wins'?'wins':'points';
+  return `<div class="seg"><span class="sub">순위 기준</span><button class="${m==='points'?'on':''}" onclick="tnSetRankMode('points')">총 득점 → 득실차</button><button class="${m==='wins'?'on':''}" onclick="tnSetRankMode('wins')">승수 → 득실차</button></div>`;
+}
 function renderTNPlay(){
   const B=tnBuild(TN);
   let h=`<div class="card"><h2>🏆 토너먼트</h2><div class="sub" style="font-size:15px;font-weight:700">${B.N}팀 · ${B.done}/${B.total}경기 완료</div>
-  <div style="height:10px;background:#f1e8d8;border-radius:6px;margin:8px 0"><div style="height:10px;border-radius:6px;background:var(--navy);width:${Math.round(B.done/Math.max(1,B.total)*100)}%"></div></div></div>`;
-  h+=`<div class="card"><h2>지금 할 수 있는 경기</h2><div class="sub">끝난 경기의 이긴 팀 이름을 누르세요. 코트는 상황에 맞게 배정하시면 돼요.</div>`;
-  h+=B.ready.length?B.ready.map(m=>tnMatchHtml(B,m,'ready')).join(''):'<p class="sub">진행할 경기가 없어요.</p>';
-  h+='</div>';
-  h+=`<div class="card"><h2>전체 대진표</h2>${tnSections(B,'list')}<div class="btns" style="margin-top:14px"><button class="ghost danger" onclick="tnNew()">토너먼트 처음부터 다시</button></div></div>`;
+  <div style="height:10px;background:#f1e8d8;border-radius:6px;margin:8px 0"><div style="height:10px;border-radius:6px;background:var(--navy);width:${Math.round(B.done/Math.max(1,B.total)*100)}%"></div></div>${tnModeBar()}</div>`;
+  if(B.league){
+    h+=`<div class="card"><h2>풀리그 순위</h2>${tnStandHtml(B,0,true)}<p class="sub">경기가 끝나면 두 팀 점수를 입력하세요. 순위는 ${TN.rankMode==='wins'?'승수':'총 득점'} → 득실차 순이에요.</p></div>
+    <div class="card"><h2>경기 일정</h2>${tnGroupMatchesHtml(B,0,true)}</div>`;
+    return h;
+  }
+  B.gInfo.forEach(g=>{h+=`<div class="card"><h2>예선 · ${GN(g.gi)}</h2>${tnStandHtml(B,g.gi,true)}${tnGroupMatchesHtml(B,g.gi,true)}</div>`;});
+  if(B.ready.length)h+=`<div class="card"><h2>지금 할 수 있는 경기</h2><div class="sub">끝난 경기의 이긴 팀 이름을 누르세요.</div>${B.ready.map(m=>tnMatchHtml(B,m,'ready')).join('')}</div>`;
+  h+=`<div class="card"><h2>본선 대진표</h2><div class="sub">예선이 끝나면 대진이 채워져요.</div>${tnSections(B,'list')}<div class="btns" style="margin-top:14px"><button class="ghost danger" onclick="tnNew()">토너먼트 처음부터 다시</button></div></div>`;
   return h;
 }
-function tnRecord(t){return {id:t.id,date:t.date,type:'tn',teams:t.teams.map(x=>x.slice()),order:t.order.slice(),reset:!!t.reset,results:Object.assign({},t.results)};}
+function tnRecord(t){return {id:t.id,date:t.date,type:'tn',teams:t.teams.map(x=>x.slice()),groups:t.groups.map(x=>x.slice()),w1:t.w1.slice(),scores:JSON.parse(JSON.stringify(t.scores)),results:Object.assign({},t.results),tie:Object.assign({},t.tie),reset:!!t.reset,rankMode:t.rankMode};}
 function tnFinish(){
   TN.phase='done';
   if(!TN.saved){const h=loadTNHist(),rec=tnRecord(TN),i=h.findIndex(x=>x.id===rec.id);if(i>=0)h[i]=rec;else h.unshift(rec);saveTNHist(h);TN.saved=true;}
@@ -1901,15 +2071,19 @@ function tnFinish(){
 }
 function tnNew(){
   if(TN.phase!=='done'&&!confirm('진행 중인 토너먼트 기록이 사라져요. 새로 시작할까요?'))return;
-  TN=newTN();saveTN();UI.guests=null;UI.checked=null;render();window.scrollTo(0,0);
+  const rm=TN.rankMode;TN=newTN();TN.rankMode=rm;saveTN();UI.guests=null;UI.checked=null;render();window.scrollTo(0,0);
 }
+
+/* --- 결과 · 기록 --- */
 function tnPodium(B){
   const nm=t=>t===null?'-':B.tname(t).split(' · ').map(esc).join('<br>');
   return `<div class="pod"><div class="p1"><b>🏆 우승</b><span>${nm(B.champ)}</span></div><div class="p2"><b>🥈 준우승</b><span>${nm(B.runner)}</span></div><div class="p3"><b>🥉 3위</b><span>${nm(B.third)}</span></div></div>`;
 }
 function tnResultHtml(rec){
-  const B=tnBuild(rec);
-  return `${tnPodium(B)}<div class="sub" style="text-align:center">${B.N}팀 · 총 ${B.total}경기</div>${tnSections(B,'view')}`;
+  const B=tnBuild(rec);let h=`${tnPodium(B)}<div class="sub" style="text-align:center">${B.N}팀 · 총 ${B.total}경기${B.league?' · 풀리그':''}</div>`;
+  if(B.league)return h+`<div class="sec-title" style="margin-top:14px">최종 순위</div>${tnStandHtml(B,0,false)}<div class="sec-title" style="margin-top:14px">경기 결과</div>${tnGroupMatchesHtml(B,0,false)}`;
+  h+=B.gInfo.map(g=>`<div class="sec-title" style="margin-top:14px">예선 · ${GN(g.gi)}</div>${tnStandHtml(B,g.gi,false)}`).join('');
+  return h+tnSections(B,'view');
 }
 function tnActions(expr){
   return `<div class="btns"><button class="primary" onclick="shareTNImage(${expr})">🖼 결과 이미지 공유</button></div>
@@ -1935,63 +2109,78 @@ function renderTNHistory(){
     ${tnResultHtml(r)}${tnActions(`loadTNHist()[${i}]`)}<div class="btns"><button class="ghost danger" onclick="deleteTNHist(${i})">이 기록 삭제</button></div></div>`;
   let html=`<div class="card"><div class="attendee-head"><h2>토너먼트 기록</h2><button class="ghost small" onclick="closeTNHistory()">← 돌아가기</button></div>`;
   html+=h.length?h.map((x,k)=>{const B=tnBuild(x);
-    return `<button class="hist-item" onclick="openTNHist(${k})"><span><b>${fmtDate(x.date)}</b> · ${x.teams.length}팀</span><span class="sub">🏆 ${B.champ!==null?esc(B.tname(B.champ)):'-'}</span></button>`;}).join('')
+    return `<button class="hist-item" onclick="openTNHist(${k})"><span><b>${fmtDate(x.date)}</b> · ${x.teams.length}팀${B.league?' · 풀리그':''}</span><span class="sub">🏆 ${B.champ!==null?esc(B.tname(B.champ)):'-'}</span></button>`;}).join('')
     :'<p class="sub">아직 저장된 토너먼트 기록이 없어요. 우승팀이 정해지면 자동으로 저장돼요.</p>';
   return html+'</div>';
 }
+function tnStandLines(B,gi){
+  return B.gInfo[gi].st.rows.map(r=>`${r.pos}위 ${B.tname(r.t)}  ${r.w}승 ${r.l}패 · 득점 ${r.pf} · 득실차 ${sgn(r.gd)}`);
+}
 function tnText(rec){
   const B=tnBuild(rec),d=new Date(rec.date),nm=t=>t===null?'-':B.tname(t);
-  let t=`🏆 Addiction 토너먼트 결과 (${d.getMonth()+1}/${d.getDate()}, ${B.N}팀)\n🥇 우승: ${nm(B.champ)}\n🥈 준우승: ${nm(B.runner)}\n🥉 3위: ${nm(B.third)}\n`;
+  let t=`🏆 Addiction 토너먼트 결과 (${d.getMonth()+1}/${d.getDate()}, ${B.N}팀${B.league?' 풀리그':''})\n🥇 우승: ${nm(B.champ)}\n🥈 준우승: ${nm(B.runner)}\n🥉 3위: ${nm(B.third)}\n`;
+  if(B.league){t+=`\n[최종 순위]\n${tnStandLines(B,0).join('\n')}\n`;return t.trim();}
+  B.gInfo.forEach(g=>{t+=`\n[예선 ${GN(g.gi)}]\n${tnStandLines(B,g.gi).join('\n')}\n`;});
   let last='';
   B.all.forEach(m=>{
-    const r=B.res(m),st=B.stage(m),tag=m.br==='W'?'승자조 ':m.br==='L'?'패자조 ':'';
-    const title=(m.br==='L'||m.br==='F'||st.startsWith('승자조'))?st:tag+st;
+    const r=B.res(m);if(r.winner===null)return;
+    const st=B.stage(m),title=m.br==='W'&&!st.startsWith('승자조')?`승자조 ${st}`:st;
     if(title!==last){t+=`\n[${title}]\n`;last=title;}
-    if(r.winner===null)return;
     t+=` ${nm(r.winner)}  승  (vs ${nm(r.loser)})\n`;
   });
   return t.trim();
 }
 function tnCanvas(rec){
   const B=tnBuild(rec),W=1080,P0=40,nm=t=>t===null?'-':B.tname(t);
-  const groups=[];let cur=null;
-  B.all.forEach(m=>{
-    const r=B.res(m);if(r.winner===null)return;
-    const st0=B.stage(m),title=(m.br==='W'&&!st0.startsWith('승자조')?'승자조 · ':'')+st0;
-    if(!cur||cur.title!==title){cur={title,br:m.br,rows:[]};groups.push(cur);}
-    cur.rows.push({w:nm(r.winner),l:nm(r.loser)});
-  });
+  const cards=[];
+  const standCard=(title,gi,color)=>cards.push({title,color,kind:'st',rows:B.gInfo[gi].st.rows.map(r=>({pos:r.pos,name:B.tname(r.t),rec:`${r.w}승 ${r.l}패`,pf:`득점 ${r.pf}`,gd:`득실 ${sgn(r.gd)}`,adv:!B.league&&r.pos<=2}))});
+  if(B.league){standCard('풀리그 최종 순위',0,'#dfe8fb');}
+  else{
+    B.gInfo.forEach(g=>standCard(`예선 ${GN(g.gi)}`,g.gi,'#e6efe2'));
+    let cur=null;
+    B.all.forEach(m=>{
+      const r=B.res(m);if(r.winner===null)return;
+      const st=B.stage(m),title=(m.br==='W'&&!st.startsWith('승자조')?'승자조 · ':'')+st;
+      if(!cur||cur.title!==title){cur={title,color:m.br==='F'?'#f3e1b0':m.br==='L'?'#f6dccd':'#dfe8fb',kind:'ko',rows:[]};cards.push(cur);}
+      cur.rows.push({w:nm(r.winner),l:nm(r.loser)});
+    });
+  }
   const rowH=60,gh=52,top1=204,podH=210,top2=top1+podH+24;
-  let H=top2;groups.forEach(g=>{H+=gh+g.rows.length*rowH+14;});H+=100;
+  let H=top2;cards.forEach(c=>{H+=gh+c.rows.length*rowH+14;});H+=100;
   const {cv,c}=imgCanvas(W,H);
   const g=c.createLinearGradient(0,0,W,0);g.addColorStop(0,'#771133');g.addColorStop(1,'#9a2549');c.fillStyle=g;c.fillRect(0,0,W,176);
   c.fillStyle='#f8e8cf';c.textBaseline='alphabetic';c.textAlign='left';
   c.font=`800 54px ${IMG_FONT}`;c.fillText('Addiction 토너먼트',48,84);
   const d=new Date(rec.date),wd='일월화수목금토'[d.getDay()];
-  c.font=`600 28px ${IMG_FONT}`;c.fillText(`${d.getFullYear()}.${d.getMonth()+1}.${d.getDate()} (${wd}) · ${B.N}팀 ${B.N*2}명 · 총 ${B.total}경기`,48,128);
-  // 시상대
+  c.font=`600 28px ${IMG_FONT}`;c.fillText(`${d.getFullYear()}.${d.getMonth()+1}.${d.getDate()} (${wd}) · ${B.N}팀 ${B.N*2}명 · 총 ${B.total}경기${B.league?' · 풀리그':''}`,48,128);
   const pw=(W-2*P0-40)/3,defs=[['우승',B.champ,'#fff3cf','#d4a017'],['준우승',B.runner,'#eef0f3','#9aa3ad'],['3위',B.third,'#f7e6d6','#b87333']];
   defs.forEach(([label,t,bg,bd],i)=>{
     const x=P0+i*(pw+20);
     c.save();rrect(c,x,top1,pw,podH,20);c.fillStyle=bg;c.fill();c.lineWidth=4;c.strokeStyle=bd;c.stroke();c.restore();
     c.textAlign='center';c.textBaseline='middle';c.fillStyle=bd;c.font=`800 32px ${IMG_FONT}`;c.fillText(label,x+pw/2,top1+42);
     c.fillStyle='#2b1519';c.font=`800 ${i===0?40:34}px ${IMG_FONT}`;
-    const names=t===null?['-']:B.tname(t).split(' · ');
-    names.forEach((n,j)=>c.fillText(n,x+pw/2,top1+104+j*(i===0?52:46)));
+    (t===null?['-']:B.tname(t).split(' · ')).forEach((n,j)=>c.fillText(n,x+pw/2,top1+104+j*(i===0?52:46)));
   });
   let y=top2;
-  groups.forEach(gr=>{
-    const h=gh+gr.rows.length*rowH;
+  cards.forEach(cd=>{
+    const h=gh+cd.rows.length*rowH;
     c.save();rrect(c,P0,y,W-2*P0,h,18);c.fillStyle='#fffdf9';c.shadowColor='rgba(119,17,51,.12)';c.shadowBlur=14;c.fill();c.restore();
     c.save();rrect(c,P0,y,W-2*P0,h,18);c.clip();
-    c.fillStyle=gr.br==='F'?'#f3e1b0':gr.br==='L'?'#f6dccd':'#dfe8fb';c.fillRect(P0,y,W-2*P0,gh);
-    c.textAlign='left';c.textBaseline='middle';c.fillStyle='#2b1519';c.font=`800 28px ${IMG_FONT}`;c.fillText(gr.title,P0+24,y+gh/2+1);
-    gr.rows.forEach((r,i)=>{
+    c.fillStyle=cd.color;c.fillRect(P0,y,W-2*P0,gh);
+    c.textAlign='left';c.textBaseline='middle';c.fillStyle='#2b1519';c.font=`800 28px ${IMG_FONT}`;c.fillText(cd.title,P0+24,y+gh/2+1);
+    cd.rows.forEach((r,i)=>{
       const ry=y+gh+i*rowH,cy=ry+rowH/2;
-      c.fillStyle=i%2?'#fbf5ea':'#fffdf9';c.fillRect(P0,ry,W-2*P0,rowH);
-      c.textAlign='right';c.fillStyle='#771133';c.font=`800 28px ${IMG_FONT}`;c.fillText(r.w,W/2-50,cy+1);
-      c.textAlign='center';c.fillStyle='#8a7a76';c.font=`600 22px ${IMG_FONT}`;c.fillText('승',W/2-20,cy+1);c.fillText('vs',W/2+20,cy+1);
-      c.textAlign='left';c.fillStyle='#8a7a76';c.font=`600 26px ${IMG_FONT}`;c.fillText(r.l,W/2+50,cy+1);
+      c.fillStyle=cd.kind==='st'&&r.adv?'#eaf4ee':(i%2?'#fbf5ea':'#fffdf9');c.fillRect(P0,ry,W-2*P0,rowH);
+      if(cd.kind==='st'){
+        c.textAlign='center';c.fillStyle='#771133';c.font=`800 28px ${IMG_FONT}`;c.fillText(r.pos,P0+44,cy+1);
+        c.textAlign='left';c.fillStyle='#2b1519';c.font=`800 28px ${IMG_FONT}`;c.fillText(r.name,P0+90,cy+1);
+        c.textAlign='right';c.fillStyle='#3d2a2f';c.font=`600 24px ${IMG_FONT}`;
+        c.fillText(r.rec,W-P0-300,cy+1);c.fillText(r.pf,W-P0-160,cy+1);c.fillText(r.gd,W-P0-24,cy+1);
+      }else{
+        c.textAlign='right';c.fillStyle='#771133';c.font=`800 28px ${IMG_FONT}`;c.fillText(r.w,W/2-50,cy+1);
+        c.textAlign='center';c.fillStyle='#8a7a76';c.font=`600 22px ${IMG_FONT}`;c.fillText('승',W/2-20,cy+1);c.fillText('vs',W/2+20,cy+1);
+        c.textAlign='left';c.fillStyle='#8a7a76';c.font=`600 26px ${IMG_FONT}`;c.fillText(r.l,W/2+50,cy+1);
+      }
     });
     c.restore();y+=h+14;
   });
